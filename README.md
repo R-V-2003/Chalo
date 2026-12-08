@@ -107,7 +107,8 @@ npm install && npm run build
 
 ## Cloud & Self-Hosted Deployment (Zero AWS)
 
-- **Render Cloud (`render.yaml` — Recommended):** Connect `R-V-2003/Chalo` on **https://dashboard.render.com/blueprints** (or run `render login` via CLI) — deploys the [`Dockerfile`](./Dockerfile) Node 22 + Express + WebSocket `/ws` service with `/api/health`.
+- **Live Deployment (Render):** https://chalo-app.onrender.com/ (Commuter & Driver SPA) | https://chalo-app.onrender.com/admin (Union Admin Portal)
+- **Render Cloud Blueprint (`render.yaml`):** Connect `R-V-2003/Chalo` on **https://dashboard.render.com/blueprints** — deploys the [`Dockerfile`](./Dockerfile) Node 22 + Express + WebSocket `/ws` service with `/api/health`.
 - **Self-Hosted Docker Compose (With Gujarat Valhalla):**
 ```bash
 cp .env.example .env

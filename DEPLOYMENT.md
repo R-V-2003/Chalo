@@ -6,7 +6,7 @@ CHALO is pre-configured to run zero-per-request-fee turn-by-turn street/gali rou
 
 ## Option A: 1-Click Cloud Deployment on Render (`render.yaml`, Zero AWS)
 
-CHALO ships with a production [`render.yaml`](./render.yaml) Blueprint targeting [`Dockerfile`](./Dockerfile) (Node.js 22 + Express + WebSocket `/ws` + Route-Only SQLite + `/api/health` health check, Singapore region):
+CHALO ships with a production [`render.yaml`](./render.yaml) Blueprint targeting [`Dockerfile`](./Dockerfile) (Node.js 22 + Express + WebSocket `/ws` + Route-Only SQLite + `/api/health` health check, Singapore region) — live at **https://chalo-app.onrender.com/**:
 
 1. Open **https://dashboard.render.com/blueprints** and connect **`R-V-2003/Chalo`** (`main`), **or** run `render login` locally to deploy via the Render CLI.
 2. When prompted for environment variables:
