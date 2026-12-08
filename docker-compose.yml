@@ -1,16 +1,40 @@
-version: '3.8'
-
+# Self-Hosted CHALO + Valhalla (Gujarat OpenStreetMap) Production Stack
+# Run with: docker compose up -d
 services:
-  chalo:
-    build: .
-    ports:
-      - "5000:5000"
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: chalo-valhalla
+    restart: unless-stopped
+    environment:
+      - tile_urls=https://download.geofabrik.de/asia/india/gujarat-latest.osm.pbf
+      - build_elevation=False
+      - build_admins=True
+      - build_time_zones=False
+      - serve_tiles=True
     volumes:
-      - chalo-data:/app/data
+      - valhalla_tiles:/custom_files
+    ports:
+      - "127.0.0.1:8002:8002"
+
+  chalo-app:
+    build: .
+    container_name: chalo-app
+    restart: unless-stopped
+    depends_on:
+      - valhalla
     environment:
       - NODE_ENV=production
-      - PORT=5000
-    restart: unless-stopped
+      - PORT=5050
+      - STREET_ROUTING_ENABLED=true
+      - VALHALLA_URL=http://valhalla:8002
+      - ADMIN_KEY=${ADMIN_KEY:-change-to-strong-union-admin-secret}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-qwen/qwen3.8-27b}
+    volumes:
+      - chalo_data:/app/data
+    ports:
+      - "5050:5050"
 
 volumes:
-  chalo-data:
+  valhalla_tiles:
+  chalo_data:

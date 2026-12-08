@@ -3,21 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="description" content="CHALO — Find shared auto-rickshaws near you in real-time. Track routes, see fares, and ride smart in Ahmedabad." />
+  <meta name="description" content="CHALO — Find shared shuttles near you in real-time. Step-by-step walking and shuttle corridor guidance in Ahmedabad." />
   <meta name="theme-color" content="#22A147" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>CHALO — Shared Auto Finder</title>
+  <title>CHALO — Shared Shuttle Prototype</title>
   <script>
     window.onerror = function(msg, url, lineNo, columnNo, error) {
-      console.error("App Error: ", msg, lineNo, url, error);
+      console.error("App Error:", msg, lineNo, url, error);
       return false;
     };
     window.addEventListener('unhandledrejection', function(event) {
-      console.error("Unhandled Promise Rejection: ", event.reason);
+      console.error("Unhandled Promise Rejection:", event.reason);
     });
   </script>
-  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCWYwtkcqExRJEvRUOliaLUDqMjGmSSfgs&libraries=places,geometry"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

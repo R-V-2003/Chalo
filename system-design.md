@@ -1,309 +1,34 @@
-# Chalo System Design
+# CHALO System Design
 
-## System objective
+## System Objective
 
-Build a scalable shared-mobility system where passengers discover fixed-route shuttles, see live vehicles, estimate ETA/fare, ride safely and eventually receive demand-aware route recommendations.
+Provide immediate, privacy-respecting shared shuttle discovery, gali-level turn-by-turn walking guidance, live occupancy & ETA visibility, and low-friction Union route curation in Ahmedabad — with zero login friction in prototype mode and clean upgrade paths for scale.
 
-## Passenger flow
+---
 
-```text
-Location
- → nearby routes/stops
- → destination
- → journey planner
- → route + fare + ETA + reliability
- → pickup
- → live tracking
- → board
- → ride
- → complete
- → feedback
-```
+## 1. End-to-End Loops
 
-## Driver flow
+### Passenger Loop
+`Splash (Permission check) → Location (GPS or Ahmedabad Hub) → Local Setup → Map Explore → Search/Pin or Vyara AI → 2-Stage Route Breakdown + Turn-by-Turn Street Guide → Trip Details → Request to Wait (/ws RAM pin + live Driver seat & ack sync)`
 
-```text
-Login
- → verification
- → online
- → GPS session
- → route
- → demand information
- → stop events
- → occupancy
- → trip completion
- → analytics
-```
+### Driver Loop
+`Switch to Driver Mode → D01 Shift Setup (Edit local plate, filter/search Union corridors, preview stops) → Go Online → D02 Live Map (Corridor stops, GPS broadcast, Open Seats 0–3 toggle, Wait Requests with Valhalla street Guide + Picked Up ack)`
 
-## Realtime architecture
+### Admin / Union Operations Loop (`/admin`)
+`Separate Web Portal (/admin) → Server-verified Passcode Gate → Live Ops KPIs → Directory (Inspect, Pause/Activate, Edit, Delete) or Corridor Builder (Place Stops → Valhalla Snap to Roads → Publish)`
 
-```text
-Driver device
- → location API
- → validation
- → append location event
- → Redis latest-location
- → ETA calculation
- → WebSocket broadcast
- → passenger
-```
+---
 
-Redis key example:
+## 2. Realtime Design (`/ws` Stateful-in-RAM Rooms)
 
-```text
-vehicle:{vehicleId}:location
-```
+- Each route creates a logical pub/sub room (`routeId`, or `'all'` for Explore Map overview).
+- **Heartbeat & Eviction:** Driver locations carry a `25s` TTL and commuter wait requests carry a `120s` TTL (`pruneExpired()` every `8s`) so stale ghosts vanish automatically without database cleanup jobs.
+- **Same-Browser Testing:** `BroadcastChannel('chalo-realtime-v2')` complements `/ws` so testing Passenger + Driver in two tabs works instantly even under strict local setups.
+- **Live Feedback:** Driver `driver:ackWait` supports both `"acknowledged"` (updates Passenger banner immediately) and `"picked_up"` (deletes wait pin & decrements Driver seat count).
 
-TTL prevents stale vehicles being presented as active.
+---
 
-## Geospatial model
+## 3. Production Scaling Path
 
-PostGIS:
-- Point for stops/current vehicles
-- LineString/MultiLineString for route geometry
-- Polygon for demand zones
-
-Use GIST indexes.
-
-Queries:
-- nearest stops
-- vehicles within radius
-- route intersection
-- stop-to-route distance
-- demand density
-
-## Route versioning
-
-Routes change. Use immutable versions:
-
-```text
-Route A / Version 1
-A-B-C-D
-
-Route A / Version 2
-A-B-C-E-D
-```
-
-Trips reference the version used at the time. Never rewrite history.
-
-## Trip state machine
-
-Only valid server-side transitions are accepted. State changes are transactional and emit events.
-
-## ETA
-
-### V1
-routing time + current speed + historical segment time + stop delay.
-
-### V2
-traffic, time/day, weather, events and dwell history.
-
-### V3
-ML prediction with confidence.
-
-Store prediction and actual arrival.
-
-## Occupancy
-
-Sources:
-1. driver input
-2. passenger confirmation
-3. future computer vision
-4. future vehicle sensors
-
-Every record has value, source, confidence and timestamp.
-
-## Demand intelligence
-
-Record:
-- route search
-- destination search
-- unavailable route
-- pickup selection
-- request
-- abandonment
-- vehicle full
-- boarding
-
-Aggregate by city, zone, route, stop, 15-minute bucket and weekday.
-
-Pipeline:
-
-```text
-events → clean → aggregate → features → forecast → heatmap → driver recommendation
-```
-
-## Smart pickup
-
-Candidate point scoring considers:
-- boarding density
-- road geometry
-- dwell time
-- safety
-- accessibility
-- demand
-- traffic
-
-Workflow:
-
-```text
-algorithm proposes
- → operations reviews
- → human approves
- → route version created
- → publish
-```
-
-## Bhaya
-
-Three layers:
-
-```text
-Conversation → typed tools → backend truth
-```
-
-Backend truth includes routes, stops, ETA, fare, trip and safety state.
-
-The LLM cannot write SQL or mutate mobility data.
-
-## Notifications
-
-```text
-Domain event
- → notification worker
- → preference/consent check
- → provider adapter
- → push/SMS/WhatsApp/email
-```
-
-Marketing consent is separate from transactional notifications.
-
-## Analytics
-
-Initial:
-
-```text
-PostgreSQL → reporting tables
-```
-
-Later:
-
-```text
-PostgreSQL → event stream → S3/data lake → warehouse → BI/ML
-```
-
-Do not deploy a full data platform before usage requires it.
-
-## B2B
-
-Organizations contain:
-- admins
-- members
-- routes
-- sponsorships
-- reports
-
-Use cases:
-- employee shuttle
-- student/campus shuttle
-- corporate corridors
-- sponsored shared routes
-
-## Multicity
-
-Never hard-code Ahmedabad into the schema. Use:
-country → state → city → zone → route → stop.
-
-Every mobility entity should have city_id.
-
-City configuration:
-- timezone
-- currency
-- languages
-- fare rules
-- operating rules
-- transport modes
-
-## Multilingual
-
-Start with English, Gujarati and Hindi support. UI strings use translation keys. Bhaya can accept multilingual input but route/fare facts remain language-neutral.
-
-## Feature flags
-
-Prepare flags for:
-- reliability_score
-- occupancy
-- smart_pickup
-- demand_heatmap
-- bhaya
-- b2b
-- multimodal
-- advertising
-- driver_recommendations
-
-## Data retention
-
-Define policies before launch. Keep raw GPS shorter than aggregated mobility data where possible. PII and driver documents require restricted access and legal/privacy review.
-
-## Disaster recovery
-
-- automated DB backups
-- point-in-time recovery
-- encrypted backups
-- IaC
-- health/readiness checks
-- deployment rollback
-- incident runbook
-
-Later: multi-AZ, replicas and cross-region recovery.
-
-## Scaling
-
-### Pilot
-One modular API + realtime + worker + PostgreSQL + Redis.
-
-### Growing network
-Horizontal scaling, read replicas, queues and analytics pipeline.
-
-### Large scale
-Extract Location, Trip, Mobility, Intelligence and Notification services only when measured bottlenecks justify it.
-
-## Testing
-
-Unit:
-- fare
-- ETA
-- state machine
-- reliability
-- permissions
-
-Integration:
-- PostgreSQL/PostGIS
-- Redis
-- APIs
-- realtime
-- providers
-
-E2E:
-- passenger
-- driver
-- admin
-
-Load:
-- GPS bursts
-- concurrent map users
-- simultaneous trip state changes
-
-## Definition of done
-
-Every backend feature must include:
-- migration/schema
-- API contract
-- validation
-- authorization
-- tests
-- events/audit behaviour
-- observability
-- error handling
-- feature flag where appropriate
-- documentation
+- **Compute & Routing:** Single Docker Compose stack (`chalo-app` + self-hosted Gujarat `valhalla` on ~75 MB `.osm.pbf` inside 4–8 GB RAM VPS = ₹0 per route query).
+- **Multi-Instance Upgrade:** Replace in-memory `shuttles` / `waitRequests` maps with Redis hashes/GEOADD + Redis Pub/Sub; upgrade `data/chalo.db` to PostgreSQL + PostGIS when multi-city fleets launch.

@@ -1,440 +1,65 @@
-# Chalo UI Design System
+# CHALO UI Design System (`v2 Live Tokens`)
 
-## 1. Design Direction
-
-The supplied prototype is the source of truth for the initial visual language.
-
-The design should feel:
-
-- energetic
-- local
-- practical
-- friendly
-- modern
-- highly readable
-- map-first
-- affordable rather than luxury
-
-Avoid copying the visual language of Uber/Rapido.
+All styling in `src/style.css` (Commuter App) and `src/admin/admin.css` (Standalone Web Admin Portal) uses centralized CSS custom properties.
 
 ---
 
-## 2. Core Visual Palette
+## 1. Color Palette & Gradients
 
-The reference image strongly uses yellow and lime-green.
-
-Use these as starting tokens, not scattered hard-coded values.
-
-```ts
-export const colors = {
-  primaryYellow: "#F4EA00",
-  lime: "#A8D900",
-  green: "#6FBF00",
-  cream: "#FFF8E8",
-  surface: "#FFFDF5",
-  white: "#FFFFFF",
-  text: "#151515",
-  mutedText: "#777777",
-  border: "#E7E1CF",
-  mapRoad: "#E8E8E8",
-  danger: "#D64545",
-  success: "#48A868",
-  black: "#111111",
-};
+```css
+:root {
+  --yellow: #F2EA03;
+  --yellow-cta: #F5D020;
+  --lime: #A8D900;
+  --green: #58C41A;
+  --green-dark: #22A147;
+  --green-darker: #187C35;
+  --gradient-brand: linear-gradient(155deg, #F2EA03 0%, #A8D900 52%, #58C41A 100%);
+  --gradient-sheet: linear-gradient(180deg, #E8F520 0%, #76B900 100%);
+  --gradient-drawer: linear-gradient(165deg, #FFFBE0 0%, #EFF7D6 55%, #DCF1CC 100%);
+  --cream: #FDF6E3;
+  --gold: #D4A843;
+  --white: #FFFFFF;
+  --bg: #F5F5F5;
+  --text: #151515;
+  --text-sec: #5A5A5A;
+  --border: #E6E4DD;
+  --danger: #D64545;
+  --star: #F5C518;
+  --star-empty: #D0D0D0;
+}
 ```
 
-The exact final tokens should be calibrated against the supplied prototype during implementation.
-
-Do not introduce a large unrelated palette.
-
----
-
-## 3. Gradient
-
-Primary brand gradient:
-
-```text
-yellow → lime → green
-```
-
-Use it for:
-
-- primary CTA
-- selected route states
-- important active elements
-- splash background
-- highlighted cards
-
-Do not use gradients everywhere.
+### Signature Visual Surfaces
+- **Splash & Setup Hero:** `--gradient-brand` (`155deg` yellow → lime → green).
+- **Passenger & Driver Bottom Sheet:** `--gradient-sheet` vertical fade (`#E8F520` top → `#76B900` bottom) with centered `#E8F520` collapse/expand tab (`84px x 28px`, expanded `48px` hit target + touch swipe down/up) housing dynamic `chevronDown` / `chevronUp`.
+- **Explore Corridor Card (`.route-card-compact`):** Horizontal split layout (`flex-direction: row`) pairing left metadata (`₹` fare pill, title, walk time + nearest boarding stop, live shuttle count) with a compact `82px x 58px` inline route mini-map (`.rc-minimap-compact`) and `16px` right chevron so 3 corridors + quick-hub pills fit above the fold.
+- **Trip Detail Card (`P07`):** `--cream` fill with `1.5px solid --gold` border.
+- **Standalone Admin Portal (`/admin`):** Light high-contrast workspace (`#F4F5F0` canvas, `#FFFFFF` cards, `--green` / `--yellow` brand actions).
 
 ---
 
-## 4. Surfaces
+## 2. Typography & Responsive Sizing Standards
 
-Primary card:
-
-```text
-background: cream
-border radius: 22–28
-shadow: soft
-```
-
-Map:
-
-```text
-background: map provider
-cards overlay map
-```
-
-Use cards to create a clear separation between geographic information and action information.
+- **Font Family:** `'Outfit', 'Inter', -apple-system, sans-serif` (imported cleanly in both `index.html` and `admin.html`).
+- **Base Scale:** `16px` body root; titles `1.02rem–1.65rem` (`800` weight); metadata `0.72rem–0.85rem` (`600–700`).
+- **Narrow Viewport Safeguards (`<= 360px`):**
+  - Top header pills (`.city-pill`, `.online-status-pill`) enforce `max-width: min(215px, 52vw)`, `white-space: nowrap`, `overflow: hidden`, `text-overflow: ellipsis` so icons never push off-screen.
+  - Splash layout uses `padding: clamp(48px, 12vh, 108px) 24px 28px` to preserve visible bottom CTAs on short viewports.
+  - Accessibility: Visible `2px solid var(--text)` `:focus-visible` outlines across all interactive controls.
 
 ---
 
-## 5. Typography
-
-Use a clean system sans-serif.
-
-Hierarchy:
-
-```text
-Display: 28–34
-H1: 24–28
-H2: 18–22
-Body: 14–16
-Secondary: 12–13
-Caption: 10–12
-```
-
-Important mobility information should be visually dominant:
-
-- fare
-- ETA
-- route name
-- pickup stop
-- destination
-
----
-
-## 6. Radius
-
-Recommended:
-
-```text
-small: 10
-medium: 14
-large: 20
-card: 24
-pill: 999
-```
-
-The prototype uses strongly rounded cards. Preserve that character.
-
----
-
-## 7. Shadows
-
-Use soft shadows rather than heavy borders.
-
-Example:
-
-```text
-shadowOpacity: 0.10
-shadowRadius: 12
-shadowOffset: { width: 0, height: 5 }
-```
-
-Do not make every component float.
-
----
-
-## 8. Buttons
-
-Primary CTA:
-
-- yellow/lime/green gradient
-- black text
-- rounded pill
-- strong contrast
-- minimum 48px height
-
-Example labels:
-
-```text
-USE MY LOCATION
-REQUEST TO WAIT
-VIEW ROUTE
-TRACK SHUTTLE
-```
-
-Avoid excessive uppercase text except for major CTA labels matching the prototype.
-
----
-
-## 9. Splash Screen
-
-Reference:
-
-- vertical yellow-to-green gradient
-- centered Chalo icon
-- rounded icon container
-- subtle shadow
-- white/cream surrounding app background
-
-Keep the splash visually simple.
-
----
-
-## 10. Location Permission Screen
-
-Reference structure:
-
-```text
-Map background
-       ↓
-centered permission card
-       ↓
-location icon
-       ↓
-Enable your location
-       ↓
-short explanation
-       ↓
-USE MY LOCATION
-       ↓
-Skip for now
-```
-
-The map should remain visible behind the modal to establish context.
-
----
-
-## 11. Home / Route Discovery
-
-The prototype uses:
-
-- full-screen map
-- yellow top strip
-- route cards over the map
-- route name
-- fare
-- visual mini-map/route preview
-
-Primary hierarchy:
-
-```text
-Map
- ↓
-nearby route card
- ↓
-route name
- ↓
-fare
- ↓
-pickup/drop information
-```
-
-Do not put a huge search box over the map unless user research shows it is needed.
-
----
-
-## 12. Route Cards
-
-A route card should contain:
-
-```text
-route name
-fare
-mini route preview
-distance/ETA
-nearest pickup
-arrow
-```
-
-Example:
-
-```text
-Akbarnagar to Satellite Road
-₹10
-
-Gujarat University
-~3 min
-800 m
-```
-
-The card must be tappable as one large target.
-
----
-
-## 13. Route Detail
-
-Map remains primary.
-
-Bottom sheet:
-
-```text
-Route title
-Fare
-Next shuttle
-ETA
-Pickup stop
-Drop area
-Reliability
-REQUEST TO WAIT
-```
-
-Future:
-
-```text
-Occupancy
-Smart pickup recommendation
-Route reliability
-```
-
----
-
-## 14. Live Trip Screen
-
-Reference prototype shows:
-
-- map
-- route polyline
-- vehicle movement
-- large cream trip card
-- driver image
-- driver name
-- vehicle registration
-- trip ETA
-- origin
-- destination
-- CTA
-- rating/review
-
-Preserve this information hierarchy.
-
-Recommended future version:
-
-```text
-Driver
-Vehicle
-ETA
-Pickup
-Destination
-Live status
-Safety
-```
-
----
-
-## 15. Review Screen
-
-Prototype:
-
-```text
-★★★★★
-Write a review
-```
-
-Expand later to structured tags:
-
-```text
-Safe driving
-Correct fare
-Clean vehicle
-Good behaviour
-Route followed
-Waiting time
-```
-
-Keep the rating action fast.
-
----
-
-## 16. Map Rules
-
-Map should never visually overpower the action card.
-
-Use:
-
-- route polyline
-- vehicle marker
-- pickup marker
-- destination marker
-- selected stop marker
-
-Avoid:
-
-- excessive POI markers
-- unnecessary map controls
-- cluttered labels
-
----
-
-## 17. Iconography
-
-Use one icon family consistently.
-
-Preferred style:
-
-- simple
-- rounded
-- filled/outline hybrid
-- high readability at small sizes
-
-Do not mix random icon libraries without a wrapper.
-
----
-
-## 18. Motion
-
-Animations should communicate state.
-
-Use:
-
-- vehicle marker movement
-- bottom-sheet transitions
-- card entrance
-- route selection
-- ETA update
-- success confirmation
-
-Avoid decorative animation during active navigation.
-
----
-
-## 19. Component Inventory
-
-Build reusable:
-
-```text
-ChaloLogo
-MapContainer
-RouteCard
-RouteMiniMap
-StopCard
-ShuttleCard
-DriverCard
-TripCard
-EtaBadge
-FareBadge
-ReliabilityBadge
-PrimaryButton
-SecondaryButton
-LocationPermissionCard
-BottomSheet
-StatusPill
-RatingInput
-EmptyState
-ErrorState
-OfflineBanner
-BhayaButton
-```
-
----
-
-## 20. Theme Rules
-
-Do not create dark mode first.
-
-The first product should match the supplied light prototype.
-
-If dark mode is introduced later, design it as a separate tested theme rather than automatically inverting colours.
+## 3. Uniform Icon & Map Marker Sizes (`src/utils/icons.js`)
+
+| Component | Strict Size | Asset / SVG Source |
+| :--- | :--- | :--- |
+| Inline Navigation / Menu / Back | `20px x 20px` | `icons.menu`, `icons.gps`, `icons.arrowLeft`, `icons.chevronDown`, `icons.chevronUp` |
+| Side Drawer Chevrons | `16px x 16px` SVG inside `18px x 18px` wrapper | `icons.chevronRight` inside `.drawer-chevron` |
+| Turn-by-Turn Street Arrows | `15px x 15px` SVG inside `24px x 24px` circle | `turnLeft`, `turnRight`, `turnSlightLeft`, `turnSlightRight`, `turnStraight`, `turnUturn` |
+| Peer Map Shuttle Marker | `24px x 24px` circle (`13px` SVG) | `icons.shuttleMini` inside `.shuttle-map-pin` |
+| Active Driver / Tracked Shuttle | `28px x 28px` yellow ring (`15px` SVG) | `icons.shuttleMini` inside `.shuttle-map-pin.driver-self` |
+| Vyara AI Floating Avatar FAB | `56px x 56px` circular + `Vyara` tag pill | `/icons/dp.jpg` inside `.chat-fab` |
+| Numbered Corridor Stop Badges | `22px x 22px` (Driver) / `24px x 24px` (Admin) | Circular `#22A147` index badge |
+
+> **Zero Emoji Policy:** Never render raw Unicode pictographs inside interactive UI chrome, drawer rows, buttons, or Vyara AI messages.

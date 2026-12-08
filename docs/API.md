@@ -1,233 +1,69 @@
-# Chalo API Specification (Phase 1)
+# CHALO HTTP & WebSocket API Specification
 
-This document details the HTTP REST API endpoints exposed by the **Chalo** backend at `/api/v1`.
-
----
-
-## 1. Request/Response Standards
-
-- **Base URL**: `http://localhost:3000/api/v1`
-- **Transport**: HTTPS JSON.
-- **Headers**:
-  - `Content-Type: application/json`
-  - `X-Request-ID: <UUID>` (Automatically set on responses if not provided)
-  - `Authorization: Bearer <JWT_Token>` (Required for protected endpoints)
-
-### Success Payload Format
-```json
-{
-  "data": { ... },
-  "meta": {
-    "requestId": "d290f1ee-6c54-4b01-90e6-d701748f0851"
-  }
-}
-```
-
-### Error Payload Format
-```json
-{
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "Invalid request parameter.",
-    "details": { ... }
-  },
-  "meta": {
-    "requestId": "d290f1ee-6c54-4b01-90e6-d701748f0851"
-  }
-}
-```
+**Base URL:** Same origin (`/api` & `/ws`, e.g., `http://localhost:5050`)
+**Admin Header:** Protected Admin/Union write routes require `x-admin-key: <ADMIN_KEY>` (returns `403` otherwise).
 
 ---
 
-## 2. Authentication & Identity
+## 1. Health & Diagnostics
 
-### Request OTP
-Trigger a 6-digit verification code to be sent to a user phone.
-- **URL**: `POST /auth/request-otp`
-- **Payload**:
-  ```json
-  {
-    "phone": "+919999999999"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "data": {
-      "success": true,
-      "message": "OTP sent successfully. Valid for 5 minutes."
-    }
-  }
-  ```
-
-### Verify OTP
-Verify the code and log in. Creates a new user profile if this is the first login.
-- **URL**: `POST /auth/verify-otp`
-- **Payload**:
-  ```json
-  {
-    "phone": "+919999999999",
-    "code": "123456",
-    "role": "passenger"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "data": {
-      "accessToken": "eyJhbGciOi...",
-      "refreshToken": "eyJhbGciOi...",
-      "user": {
-        "id": "u-1234",
-        "phone": "+919999999999",
-        "role": "passenger",
-        "profile": { "firstName": "", "lastName": "" }
-      }
-    }
-  }
-  ```
-
-### Refresh Token
-Obtain a new access token using a refresh token.
-- **URL**: `POST /auth/refresh`
-- **Payload**:
-  ```json
-  {
-    "refreshToken": "eyJhbGciOi..."
-  }
-  ```
+### `GET /api/health`
+Returns server status, database tables (`['path_points', 'routes', 'stops']`), active corridor count, active feature flags, street-routing engine config (`enabled`, `valhallaUrl`), and live RAM stats (`activeShuttles`, `activeWaitRequests`).
 
 ---
 
-## 3. Mobility Network
+## 2. Corridors & Stops (`server/routes/apiRoutes.js`, `apiStops.js`)
 
-### Get Nearby Routes
-Find transit routes traversing stops close to a latitude/longitude point.
-- **URL**: `GET /routes/nearby?lat=23.0612&lng=72.5782&radius=2000`
-- **Response**:
-  ```json
-  {
-    "data": [
-      {
-        "routeId": "r-101",
-        "name": "RTO to Kalupur Transit",
-        "routeCode": "R-101",
-        "cityId": "c-1234"
-      }
-    ]
-  }
-  ```
-
-### Get Route stops
-Get sequenced stops for a route version.
-- **URL**: `GET /routes/:routeId/stops`
-- **Response**:
-  ```json
-  {
-    "data": [
-      {
-        "sequenceNumber": 1,
-        "distanceFromStart": 0,
-        "stopName": "RTO Circle",
-        "lat": 23.0612,
-        "lng": 72.5782
-      }
-    ]
-  }
-  ```
-
-### Plan Journey
-Plan a trip route from an origin point to a destination point. Estimates fares and durations.
-- **URL**: `POST /journeys/plan`
-- **Payload**:
-  ```json
-  {
-    "originLat": 23.0612,
-    "originLng": 72.5782,
-    "destinationLat": 23.0285,
-    "destinationLng": 72.5947,
-    "preferences": {
-      "maxWalkingLimit": 2000
-    }
-  }
-  ```
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/routes` | Public | Returns active routes (`is_active = 1`) with `stops[]` and `path[]`. Filters: `?city=`, `?union=`, `?includeFuture=true`. With valid `x-admin-key` + `?all=true`, returns paused routes too. |
+| `GET` | `/api/routes/:id` | Public | Single corridor details including stops and road-aligned path. |
+| `GET` | `/api/stops/:routeId` | Public | Ordered stop list for a route (`stops` router). |
+| `GET` | `/api/routes/admin/verify` | **Admin Key** | Validates `x-admin-key` and returns `{ authorized: true, unions: [...] }`. |
+| `POST` | `/api/routes` | **Admin Key** | Creates new corridor (`name`, `union_name`, `fare`, `distance`, `duration`, `frequency_min`, `mode`, `stops[2+]`, `path[]`). |
+| `PATCH` | `/api/routes/:id` | **Admin Key** | Updates `name`, `fare`, `duration`, `union_name`, `is_active` (`0` \| `1`), `frequency_min`, `mode`, or replaces `stops`/`path`. |
+| `DELETE` | `/api/routes/:id` | **Admin Key** | Permanently deletes a corridor (cascades `stops` & `path_points`). |
 
 ---
 
-## 4. Drivers & Vehicles
+## 3. Journey Planning, Street Routing & Place Search (`server/routes/apiPlan.js`)
 
-### Onboard Driver
-Set license details. Restricted to authenticated users with `driver` role.
-- **URL**: `POST /drivers/onboarding`
-- **Headers**: `Authorization: Bearer <driver_token>`
-- **Payload**:
-  ```json
-  {
-    "licenseNumber": "GJ01-2026-0001234"
-  }
-  ```
+### `POST /api/plan`
+Computes **Stage-1** shuttle projection & 1-transfer options + **Stage-2** Valhalla/OSRM street-level walk geometry & turn-by-turn maneuvers.
+- **Body:** `{ "origin": { "lat": 23.038, "lng": 72.546 } | "Navrangpura", "destination": { ... } | "Thaltej", "preference": "best" | "cheapest" | "fastest" }`
+- **Response:**
+  - `origin`, `destination`, `directDistanceM`, `appliedPreference`, `streetRouted`, `streetProvider` (`"valhalla" | "osrm" | "fallback"`)
+  - `options[]`: Ranked plans containing `totalFareInr`, `totalDurationMin`, `totalWalkMeters`, `transferCount`, `badge`, and `steps[]` (each walk/transfer step includes `pathSlice[]` coordinates and `maneuvers[]`: `{ turn, instruction, streetName, distanceM, durationSec, point }`)
 
-### Upload Compliance Documents
-Upload driver license or Aadhar images for review.
-- **URL**: `POST /drivers/documents`
-- **Payload**:
-  ```json
-  {
-    "type": "aadhar",
-    "url": "https://chalo-docs.s3.amazonaws.com/aadhar.jpg"
-  }
-  ```
+### `POST /api/plan/snap`
+Snaps an ordered list of `[lat, lng]` coordinates onto city roads/galis using Valhalla (`auto` or `pedestrian` profile) → OSRM fallback. Used by Union Admin Console (`Snap to Roads`) and Driver `Guide` navigation.
+- **Body:** `{ "points": [[lat1, lng1], [lat2, lng2], ...], "profile": "auto" | "pedestrian" }`
+- **Response:** `{ "provider": "valhalla" | "osrm" | "fallback", "path": [[lat, lng], ...], "distanceM": 7483, "durationMin": 27, "maneuvers": [...] }`
 
-### Register Vehicle
-Add a new transit shuttle. Restricted to operations admins.
-- **URL**: `POST /vehicles`
-- **Payload**:
-  ```json
-  {
-    "plateNumber": "GJ01-XX-9999",
-    "make": "Piaggio",
-    "model": "Ape Auto DX",
-    "capacity": 6
-  }
-  ```
-
-### Assign Driver to Vehicle
-- **URL**: `POST /vehicles/:vehicleId/assign-driver`
-- **Payload**:
-  ```json
-  {
-    "driverId": "d-1234"
-  }
-  ```
+### `GET /api/places/search?q=<query>&geocode=true|false`
+Searches local Ahmedabad hubs and optionally geocodes via Nominatim.
 
 ---
 
-## 5. Fare Engine
+## 4. Vyara AI Assistant (`server/routes/apiChat.js`)
 
-### Estimate Fare
-Estimate the fare between two stops on a route.
-- **URL**: `POST /fare/estimate`
-- **Payload**:
-  ```json
-  {
-    "routeId": "r-101",
-    "pickupStopId": "s-a",
-    "dropStopId": "s-b"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "data": {
-      "stopsPassed": 2,
-      "fare": {
-        "amount": 14.0,
-        "currency": "INR",
-        "breakdown": {
-          "baseFare": 10.0,
-          "perStopFare": 2.0
-        }
-      }
-    }
-  }
-  ```
+### `POST /api/chat`
+- **Body:** `{ "message": "...", "userLocation": { "lat", "lng" }, "preference": "best" | "cheapest" | "fastest", "history": [...] }`
+- **Behavior:** Detects preference & follow-up origin/destination context (`history`), runs Stage-1 + street-enriched planner (`bestValue`, `cheapest`, `fastest`), calls Groq (`GROQ_MODEL`, default `qwen/qwen3.8-27b`) with deterministic offline fallback.
+- **Response:** `{ "assistantName": "Vyara", "reply": "...", "appliedPreference": "...", "origin": {...}, "destination": {...}, "plans": [...] }`
+
+---
+
+## 5. Realtime WebSocket Protocol (`/ws` — `server/realtime.js`)
+
+Client-to-server & broadcast JSON messages over `ws://.../ws` (plus same-origin `BroadcastChannel`):
+
+| Event `type` | Sender | Key Fields | Effect |
+| :--- | :--- | :--- | :--- |
+| `subscribe` | Client | `routeId` (`"all"` or id), `peerId` | Joins route room & receives immediate `room:snapshot` |
+| `driver:update` | Driver | `routeId`, `peerId`, `name`, `vehicleNumber`, `seatsFree`, `lat`, `lng`, `heading` | Updates driver position + seats in RAM (`25s` TTL) & broadcasts `shuttles:update` |
+| `driver:offline` | Driver | `routeId`, `peerId` | Removes driver immediately & broadcasts `shuttles:update` |
+| `driver:ackWait` | Driver | `routeId`, `passengerPeerId`, `driverName`, `status` (`"acknowledged"` \| `"picked_up"`) | Marks pin `acknowledged: true` OR removes picked-up pin & broadcasts `wait:update` |
+| `passenger:wait` | Passenger | `routeId`, `peerId`, `passengerName`, `pickupStop`, `lat`, `lng` | Publishes live pickup pin in RAM (`120s` TTL) & broadcasts `wait:update` |
+| `passenger:cancel` | Passenger | `routeId`, `peerId` | Clears waiting pin & broadcasts `wait:update` |
+| `webrtc:signal` | Peer | `routeId`, signaling payload | Optional peer signaling relay |

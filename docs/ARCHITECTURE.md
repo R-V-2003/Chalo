@@ -1,60 +1,58 @@
-# Chalo Backend Architecture
+# CHALO System Architecture
 
-This document describes the design and topology of the **Chalo** shared transit digital operating system.
+This document describes the active **v2 Shuttle-First Prototype** architecture (`server/` + `src/`).
 
 ---
 
 ## 1. High-Level Topology
 
-Chalo is structured as a **modular monolith** to keep operational overhead minimal during early pilot stages, while maintaining strict domain separations to enable clean service extraction (microservices) as load scales.
+```text
+Commuter App (/ — Mobile SPA) ──┐
+                                ├─▶ Express + HTTP/WS (:5050)
+Union Ops Portal (/admin — Web) ┘     ├─ /api/routes, /api/stops  ──▶ SQLite (routes, stops, path_points)
+                                      ├─ /api/plan, /api/plan/snap ─▶ 2-Stage Hybrid Engine ──▶ Valhalla / OSRM
+                                      ├─ /api/chat (Vyara AI)     ─▶ Grounded Context ──────▶ Groq (qwen3.8-27b)
+                                      └─ /ws (RFC 6455 Upgrade)   ─▶ Stateless RAM Telemetry Rooms
+```
+
+### Key Boundaries
+1. **Strict App Separation:** `index.html` (`src/main.js`) serves Passenger & Driver workflows only. `admin.html` (`src/admin/adminApp.js`) serves the standalone desktop Operations & Union Portal at `/admin`.
+2. **Stateless Privacy Split:**
+   - Central DB holds **no personal accounts, phones, passwords, or GPS logs**.
+   - Device identity (`peerId`, display name, role, auto plate, `seatsFree`) stays in `localStorage`.
+   - Active driver locations & commuter wait pins flow only through RAM inside `server/realtime.js` and auto-expire via short TTLs.
+3. **Resilient Storage & Routing:**
+   - `server/db.js` opens `better-sqlite3` and falls back to Node 22 built-in `node:sqlite` if native bindings differ across machines (`busy_timeout = 5000`, `journal_mode = WAL`).
+   - `server/services/streetRouter.js` uses **Valhalla → OSRM → Offline Straight Fallback** with an in-memory 600-entry LRU cache (`15m` TTL).
+
+---
+
+## 2. Two-Stage Hybrid Route Planner
 
 ```text
-Passenger App ─┐
-Driver App ────┼── HTTPS/WSS ── Load Balancer ── Chalo API
-Admin Web ─────┘                              ├─ Identity/Auth Module
-                                               ├─ Mobility Network Module
-                                               ├─ Drivers/Vehicles Module
-                                               ├─ Trips/Fares Module
-                                               ├─ Location & ETA Engine (Future)
-                                               ├─ Safety & Feedback Module (Future)
-                                               └─ Bhaya AI Layer (Future)
-                                                     │
-                                           PostgreSQL + PostGIS (Source of Truth)
-                                           Redis (Cache, Sessions, Queues)
+Origin + Destination + Preference (best | cheapest | fastest)
+   │
+   ▼ Stage 1: server/services/routingEngine.js (Synchronous, < 3 ms)
+   ├─ Project origin & destination perpendicularly onto every active shuttle polyline
+   ├─ Generate Direct Shuttle + 1-Transfer Crossing (Shuttle -> Shuttle) candidates
+   ├─ (If FEATURES.MULTIMODAL_TRANSIT=true: 3-leg Shuttle -> BRTS/Metro -> Shuttle)
+   └─ Rank & shortlist top options
+   │
+   ▼ Stage 2: enrichPlanWithStreets() via server/services/streetRouter.js
+   ├─ Deduplicate unique walk/transfer [fromPoint -> toPoint] pairs across top 3 options
+   ├─ Query Valhalla pedestrian costing concurrently (cached per ~11m grid cell)
+   ├─ Replace 2-point straight lines with curved gali polylines + turn-by-turn maneuvers[]
+   └─ Update walk meters, walk durations & re-rank accurately
 ```
 
 ---
 
-## 2. Directory Structure & Monorepo
+## 3. Feature Flags (`server/config/features.js` & `src/config/features.js`)
 
-The system utilizes a monorepo structure managed by `pnpm` workspaces:
-
-```text
-chalo/
-├── apps/
-│   └── api/                # NestJS API endpoints (/api/v1)
-├── packages/
-│   └── database/           # Shared database package with Prisma + PostGIS raw SQL migrations
-├── docs/
-│   ├── ARCHITECTURE.md     # Architecture specifications (this file)
-│   ├── DATABASE.md         # Database schema designs
-│   └── API.md              # OpenAPI API documentation
-```
-
----
-
-## 3. Module Boundaries (Phase 1)
-
-1. **Identity & Auth Module**: Contains user registration, OTP generation/verification, JWT access and refresh token management, and Role-Based Access Control (RBAC).
-2. **Mobility Network Module**: Manages geopolitical hierarchy (countries, states, cities, zones), stops with PostGIS geospatial point columns, and routes with immutable path geometries (LineStrings).
-3. **Drivers & Vehicles Module**: Handles driver license onboarding, vehicle capacity registration, and assignments binding drivers to shuttle vehicles.
-4. **Fare Engine Module**: Computes travel rates on route versioning policies based on stop count differences.
-
----
-
-## 4. Key Design Decisions (ADRs)
-
-- **Why a Monorepo?** Allows shared packages (like types, database ORM) to compile directly into apps without publishing to npm, ensuring faster developer iteration.
-- **Why NestJS?** NestJS provides strict TypeScript boundaries, structural dependency injection (DI), and module encapsulations out of the box, preventing the modular monolith from becoming a "spaghetti" codebase.
-- **Why PostGIS?** Geospatial routing, radius stop queries, and zone mapping are complex to run on normal databases. PostgreSQL + PostGIS exposes optimized indices (GIST) and robust spatial methods (e.g. `ST_DWithin`, `ST_Distance`).
-- **Why Route Versioning?** Routes are dynamic and change often. To maintain historical trip accuracy, route paths and stops are stored as immutable `route_versions`. Trips reference the specific route version active when the trip was started.
+| Flag | Current Default | Purpose |
+| :--- | :--- | :--- |
+| `MULTIMODAL_TRANSIT` | `false` | Enables `brts` & `metro` corridors + 3-leg multimodal routing when `true` |
+| `PERSIST_USER_ACCOUNTS` | `false` | Keeps user/driver accounts strictly local to client `localStorage` |
+| `EPHEMERAL_REALTIME` | `true` | Enables RAM-only WebSocket rooms without DB persistence |
+| `BHAYA_AI` | `true` | Mounts the **Vyara** conversational shuttle widget cleanly on Passenger map screens |
+| `DEMO_SIMULATED_SHUTTLES` | `true` | Shows animated corridor shuttles when no physical driver P2P peer is online |

@@ -1,73 +1,60 @@
-// Secondary Screens — API-driven where needed
+// Secondary Screens — Local Profile, Favorite Corridors, Settings, Support, FAQs
 import { icons } from '../utils/icons.js';
 import { router } from '../utils/router.js';
 import { showToast } from '../utils/toast.js';
 import { api } from '../api.js';
-import { storage } from '../utils/storage.js';
+import { localProfile } from '../services/localProfile.js';
 
-function getAvatar(name) {
-  const initials = name.split(' ').map(n => n[0]).join('').toUpperCase();
-  const colors = ['#4285F4','#EA4335','#34A853','#FBBC04','#9C27B0','#FF5722'];
-  const bg = colors[name.charCodeAt(0) % colors.length];
-  return `data:image/svg+xml,${encodeURIComponent(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-      <rect width="64" height="64" rx="32" fill="${bg}"/>
-      <text x="32" y="38" font-family="Inter,Arial,sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">${initials}</text>
-    </svg>
-  `)}`;
-}
-
-// ============ Profile ============
 export function createProfileScreen() {
   const screen = document.createElement('div');
   screen.className = 'screen settings-screen';
-
-  const user = storage.get('user') || { name: 'Guest User', phone: 'N/A' };
-  const avatarHtml = user.profile_photo 
-    ? `<img src="${user.profile_photo}" alt="Profile" style="width:100%;height:100%;object-fit:cover;" />`
-    : getAvatar(user.name);
+  const prof = localProfile.get();
 
   screen.innerHTML = `
     <div class="settings-header">
       <button class="settings-back-btn" id="profile-back">${icons.arrowLeft}</button>
-      <h2>Profile</h2>
-      <button class="settings-action-btn" style="color:var(--white);font-weight:700;font-size:0.9rem;">Edit</button>
+      <h2>Local Profile</h2>
+      <button class="settings-action-btn" id="btn-edit-local">Edit</button>
     </div>
-    <div class="settings-body" style="background:var(--bg);padding:0;">
-      <div style="background:var(--gradient-brand);padding:24px 24px 40px;display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--white);border-radius:0 0 32px 32px;box-shadow:var(--shadow-md);">
-        <div style="width:88px;height:88px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;border:3px solid rgba(255,255,255,0.5);box-shadow:0 8px 24px rgba(0,0,0,0.15);overflow:hidden;">
-          ${avatarHtml}
+    <div class="settings-body">
+      <div class="profile-hero-card">
+        <div class="profile-av-box">${prof.role === 'shuttle' ? icons.driverPhoto : `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}</div>
+        <h3 id="prof-disp-name">${prof.name}</h3>
+        <span class="pill-green-soft">${prof.role === 'shuttle' ? 'Shuttle Driver (Local)' : 'Passenger (Local)'}</span>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-group-title">Device-Only Details</div>
+        <div class="settings-item">
+          <span class="settings-item-label">Display Name</span>
+          <span class="settings-item-value">${prof.name}</span>
         </div>
-        <div style="text-align:center;">
-          <div style="font-size:1.6rem;font-weight:800;font-family:'Outfit',sans-serif;letter-spacing:-0.5px;text-shadow:0 1px 3px rgba(0,0,0,0.1);">${user.name}</div>
-          <div style="font-size:0.9rem;font-weight:500;opacity:0.9;margin-top:2px;">${user.phone}</div>
+        <div class="settings-item">
+          <span class="settings-item-label">Active Role</span>
+          <span class="settings-item-value">${prof.role === 'shuttle' ? 'Shuttle Driver' : 'Passenger'}</span>
+        </div>
+        <div class="settings-item">
+          <span class="settings-item-label">City</span>
+          <span class="settings-item-value">${prof.city}</span>
+        </div>
+        <div class="settings-item">
+          <span class="settings-item-label">Server DB Storage</span>
+          <span class="settings-item-value" style="color:var(--green-dark);font-weight:700;">None (Zero PII)</span>
         </div>
       </div>
-      
-      <div style="padding:24px 16px;display:flex;flex-direction:column;gap:16px;margin-top:-20px;">
-        <div class="settings-group" style="background:var(--white);border-radius:var(--r-md);box-shadow:var(--shadow-sm);padding:8px;margin:0;">
-          <div class="settings-group-title" style="padding:12px 16px 4px;font-size:0.8rem;">Personal Info</div>
-          <div class="settings-item" style="border-bottom:1px solid var(--border);"><span class="settings-item-label">Full Name</span><span class="settings-item-value">${user.name}</span></div>
-          <div class="settings-item" style="border-bottom:1px solid var(--border);"><span class="settings-item-label">Phone</span><span class="settings-item-value">${user.phone}</span></div>
-          <div class="settings-item" style="border:none;"><span class="settings-item-label">Email</span><span class="settings-item-value">N/A</span></div>
-        </div>
-        
-        <div class="settings-group" style="background:var(--white);border-radius:var(--r-md);box-shadow:var(--shadow-sm);padding:8px;margin:0;">
-          <div class="settings-group-title" style="padding:12px 16px 4px;font-size:0.8rem;">Statistics</div>
-          <div class="settings-item" style="border-bottom:1px solid var(--border);"><span class="settings-item-label">Total Rides</span><span class="settings-item-value" style="font-weight:700;color:var(--green-dark);">47</span></div>
-          <div class="settings-item" style="border-bottom:1px solid var(--border);"><span class="settings-item-label">Money Saved</span><span class="settings-item-value" style="font-weight:700;color:var(--green-dark);">₹1,240</span></div>
-          <div class="settings-item" style="border:none;"><span class="settings-item-label">Member Since</span><span class="settings-item-value">Jan 2025</span></div>
-        </div>
-      </div>
+
+      <button class="btn-cta-yellow" id="btn-goto-setup">Update Local Setup / Switch Role</button>
     </div>
   `;
+
   setTimeout(() => {
     screen.querySelector('#profile-back')?.addEventListener('click', () => router.back());
+    screen.querySelector('#btn-edit-local')?.addEventListener('click', () => router.navigate('setup'));
+    screen.querySelector('#btn-goto-setup')?.addEventListener('click', () => router.navigate('setup'));
   }, 0);
   return screen;
 }
 
-// ============ Settings ============
 export function createSettingsScreen() {
   const screen = document.createElement('div');
   screen.className = 'screen settings-screen';
@@ -78,31 +65,26 @@ export function createSettingsScreen() {
     </div>
     <div class="settings-body">
       <div class="settings-group">
-        <div class="settings-group-title">Preferences</div>
-        <div class="settings-item" id="s-notif"><span class="settings-item-label">Notifications</span><span class="settings-item-value">Enabled</span></div>
-        <div class="settings-item" id="s-lang"><span class="settings-item-label">Language</span><span class="settings-item-value">English</span></div>
-        <div class="settings-item"><span class="settings-item-label">Distance Unit</span><span class="settings-item-value">Kilometers</span></div>
-      </div>
-      <div class="settings-group">
-        <div class="settings-group-title">Account</div>
+        <div class="settings-group-title">Prototype Preferences</div>
+        <div class="settings-item"><span class="settings-item-label">Mode</span><span class="settings-item-value">Shuttle Prototype v2</span></div>
         <div class="settings-item"><span class="settings-item-label">Region</span><span class="settings-item-value">Ahmedabad, India</span></div>
         <div class="settings-item"><span class="settings-item-label">Currency</span><span class="settings-item-value">₹ (INR)</span></div>
+        <div class="settings-item"><span class="settings-item-label">Data Storage</span><span class="settings-item-value">Local Device + Route-Only DB</span></div>
       </div>
-      <div class="settings-group">
-        <div class="settings-group-title">About</div>
-        <div class="settings-item"><span class="settings-item-label">Version</span><span class="settings-item-value">2.0.0</span></div>
-        <div class="settings-item"><span class="settings-item-label">Privacy Policy</span><span class="settings-item-value">${icons.chevronRight}</span></div>
-      </div>
+      <button class="btn-track-cancel" id="btn-clear-local" style="width:100%;">Reset Local Device Data</button>
     </div>
   `;
   setTimeout(() => {
     screen.querySelector('#settings-back')?.addEventListener('click', () => router.back());
-    screen.querySelector('#s-notif')?.addEventListener('click', () => showToast('Notifications toggled'));
+    screen.querySelector('#btn-clear-local')?.addEventListener('click', () => {
+      localProfile.clear();
+      showToast('Local profile cleared');
+      router.navigate('setup');
+    });
   }, 0);
   return screen;
 }
 
-// ============ Support ============
 export function createSupportScreen() {
   const screen = document.createElement('div');
   screen.className = 'screen settings-screen';
@@ -112,16 +94,10 @@ export function createSupportScreen() {
       <h2>Support</h2>
     </div>
     <div class="settings-body">
-      <div style="text-align:center;padding:32px 0;">
-        <div style="width:64px;height:64px;margin:0 auto 16px;background:var(--gradient-brand);border-radius:50%;display:flex;align-items:center;justify-content:center;">${icons.support}</div>
-        <h3 style="font-size:1.2rem;font-weight:700;margin-bottom:8px;">Need Help?</h3>
-        <p style="font-size:0.85rem;color:var(--text-sec);line-height:1.6;">Our support team is available 24/7.</p>
-      </div>
       <div class="settings-group">
-        <div class="settings-group-title">Contact Us</div>
-        <div class="settings-item" id="s-call"><span class="settings-item-label">📞 Call Support</span><span class="settings-item-value">1800-123-4567</span></div>
-        <div class="settings-item" id="s-email"><span class="settings-item-label">📧 Email</span><span class="settings-item-value">support@chalo.app</span></div>
-        <div class="settings-item"><span class="settings-item-label">💬 Live Chat</span><span class="settings-item-value">Available</span></div>
+        <div class="settings-group-title">Help Desk</div>
+        <div class="settings-item" id="s-call"><span class="settings-item-label">Helpline</span><span class="settings-item-value">1800-123-4567</span></div>
+        <div class="settings-item"><span class="settings-item-label">Email</span><span class="settings-item-value">support@chalo.app</span></div>
       </div>
     </div>
   `;
@@ -132,17 +108,13 @@ export function createSupportScreen() {
   return screen;
 }
 
-// ============ FAQs ============
 export function createFAQsScreen() {
   const screen = document.createElement('div');
   screen.className = 'screen settings-screen';
   const faqs = [
-    { q: 'How do I find a shared auto?', a: 'Open the app, allow location, and see available routes on the map.' },
-    { q: 'How is fare calculated?', a: 'Base fare ₹5 + ₹2 per km. Minimum ₹8.' },
-    { q: 'Can I request an auto to wait?', a: 'Yes! Open trip details and press "REQUEST TO WAIT".' },
-    { q: 'How do I add a new route?', a: 'Go to Menu → Add Route. Tap on the map to place stops, name the route, and save.' },
-    { q: 'Is the app free?', a: 'Yes, CHALO is free. You only pay the standard fare.' },
-    { q: 'What cities are supported?', a: 'Currently Ahmedabad, Gujarat. More coming soon!' },
+    { q: 'Does CHALO store my personal data on a server?', a: 'No. In this shuttle prototype, your name, role, and location preferences live locally on your device and are shared only transiently with peers during an active ride.' },
+    { q: 'How does Vyara calculate Shuttle First / Cheapest / Fastest?', a: 'Vyara and the Route Finder project your origin and destination onto active shuttle corridors, calculate walking meters and 1-transfer crossings, and rank by your selected filter.' },
+    { q: 'Who can add or edit shuttle routes?', a: 'Shuttle routes are curated and published only by Chalo Admin or authorized Union leads so commuters always see verified corridors.' },
   ];
   screen.innerHTML = `
     <div class="settings-header">
@@ -151,86 +123,53 @@ export function createFAQsScreen() {
     </div>
     <div class="settings-body">
       <div class="settings-group">
-        <div class="settings-group-title">Frequently Asked Questions</div>
-        ${faqs.map((f, i) => `
-          <div class="settings-item" style="flex-direction:column;align-items:flex-start;gap:4px;" data-faq="${i}">
-            <span class="settings-item-label" style="font-weight:600;">❓ ${f.q}</span>
-            <span id="faq-a-${i}" style="display:none;font-size:0.85rem;color:var(--text-sec);line-height:1.5;padding-top:4px;">${f.a}</span>
+        ${faqs.map(f => `
+          <div class="settings-item" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <strong>${f.q}</strong>
+            <span style="font-size:0.85rem;color:var(--text-sec);line-height:1.45;">${f.a}</span>
           </div>
         `).join('')}
       </div>
     </div>
   `;
-  setTimeout(() => {
-    screen.querySelector('#faqs-back')?.addEventListener('click', () => router.back());
-    screen.querySelectorAll('[data-faq]').forEach(el => {
-      el.addEventListener('click', () => {
-        const a = el.querySelector(`#faq-a-${el.dataset.faq}`);
-        if (a) a.style.display = a.style.display === 'none' ? 'block' : 'none';
-      });
-    });
-  }, 0);
+  setTimeout(() => screen.querySelector('#faqs-back')?.addEventListener('click', () => router.back()), 0);
   return screen;
 }
 
-// ============ Set Route (API-driven) ============
 export function createSetRouteScreen() {
   const screen = document.createElement('div');
   screen.className = 'screen settings-screen';
   screen.innerHTML = `
     <div class="settings-header">
       <button class="settings-back-btn" id="setroute-back">${icons.arrowLeft}</button>
-      <h2>Set Route</h2>
+      <h2>Active Shuttle Corridors</h2>
     </div>
-    <div class="settings-body" id="setroute-body">
-      <div style="text-align:center;padding:20px;">
-        <div class="map-loading-spinner" style="margin:0 auto;"></div>
-      </div>
+    <div class="settings-body" id="setroute-list">
+      <div class="loading-box"><div class="map-loading-spinner"></div></div>
     </div>
   `;
-
   setTimeout(async () => {
     screen.querySelector('#setroute-back')?.addEventListener('click', () => router.back());
-    const body = screen.querySelector('#setroute-body');
+    const list = screen.querySelector('#setroute-list');
     try {
       const routes = await api.getRoutes();
-      const savedRoutes = storage.get('favorite_routes', []);
-
-      body.innerHTML = `
-        <div class="settings-group">
-          <div class="settings-group-title">Available Routes</div>
-          <p style="font-size:0.85rem;color:var(--text-sec);margin-bottom:12px;">Tap ☆ to save your preferred routes.</p>
-          ${routes.map(r => `
-            <div class="settings-item" data-route-id="${r.id}" style="cursor:pointer;">
-              <div>
-                <span class="settings-item-label">${r.name}</span>
-                <div style="font-size:0.7rem;color:var(--text-sec);margin-top:2px;">₹${r.fare} · ${r.distance} km · ${r.duration}</div>
-              </div>
-              <span class="route-fav" style="font-size:20px;">${savedRoutes.includes(r.id) ? '⭐' : '☆'}</span>
-            </div>
-          `).join('')}
-        </div>
-      `;
-
-      body.querySelectorAll('[data-route-id]').forEach(el => {
-        el.addEventListener('click', () => {
-          const id = parseInt(el.dataset.routeId);
-          let saved = storage.get('favorite_routes', []);
-          const fav = el.querySelector('.route-fav');
-          if (saved.includes(id)) {
-            saved = saved.filter(x => x !== id);
-            if (fav) fav.textContent = '☆';
-            showToast('Route removed');
-          } else {
-            saved.push(id);
-            if (fav) fav.textContent = '⭐';
-            showToast('Route saved!');
-          }
-          storage.set('favorite_routes', saved);
+      list.innerHTML = routes.map(r => `
+        <button class="d01-route-card" data-id="${r.id}">
+          <div>
+            <div class="d01-r-name">${r.name}</div>
+            <div class="d01-r-meta">${r.distance} km • Every ${r.frequency_min || 6} min</div>
+          </div>
+          <span class="rc-fare-pill">₹${r.fare}</span>
+        </button>
+      `).join('');
+      list.querySelectorAll('.d01-route-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rId = Number(btn.dataset.id);
+          router.navigate('map', { routeId: rId });
         });
       });
     } catch (err) {
-      body.innerHTML = '<div style="text-align:center;padding:20px;color:#EA4335;">Failed to load routes</div>';
+      list.innerHTML = `<div class="empty-plan-card">${err.message}</div>`;
     }
   }, 0);
   return screen;

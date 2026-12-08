@@ -1,68 +1,55 @@
-# Chalo: Modern Ride-Hailing Platform
+# CHALO — Shared Shuttle & Street-Guided Transit (Demo Edition)
 
-![Chalo App](https://raw.githubusercontent.com/R-V-2003/RAHUL_MALI_PORTFOLIO.github.io/main/chalo_card_image.png)
+> **Branch Edition (`demo`):** This branch comes pre-seeded with **4 sample Ahmedabad shuttle corridors**, animated simulated shuttles, demo driver cards, and the Driver `Drive Sim` toggle so anyone can explore every Passenger, Driver, Turn-by-Turn, Vyara AI, and `/admin` screen locally right away.
+> For the **Clean Real-Data Production Edition** (zero dummy corridors, zero fake vehicles/drivers, real GPS & `/admin`-published corridors only), switch to **`main`** (`git checkout main`).
 
-**[Read the Full Case Study Here](https://r-v-2003.github.io/RAHUL_MALI_PORTFOLIO.github.io/case-study-chalo.html)** | **[Download Chalo APK](https://raw.githubusercontent.com/R-V-2003/RAHUL_MALI_PORTFOLIO.github.io/main/chalo.apk)**
+CHALO digitizes informal shared fixed-route shuttles / auto-rickshaws in Ahmedabad, India. Commuters discover verified corridors near them, view fixed fares, get street-level **Turn-by-Turn** walking directions via **Valhalla** to the nearest boarding point, track live peer-to-peer shuttles on the map, and chat with **Vyara AI**.
 
-Chalo is a full-stack smart shuttle management and ride-hailing platform designed to bridge the gap between affordable shared transit and premium tech-enabled reliability. We bring real-time tracking, AI-assisted route planning, and digital transparency to the deeply unorganized shared-auto and shuttle sectors in fast-growing cities.
-
-## 🌟 The Problem
-Millions of daily commuters face a struggle: public transit schedules are unpredictable, and booking a private cab daily costs a fortune. The shared transit market operates entirely offline, missing out on the massive efficiency benefits of digital routing and demand prediction.
-
-## 💡 The Solution
-A platform that provides:
-- **For Passengers:** Real-time visualization of shuttles, transparent fixed fares, and guaranteed rides.
-- **For Drivers:** A dedicated dashboard helping them select high-demand routes, navigate efficiently, and minimize empty trips.
-
-## 🛠️ Technology Stack
-
-### Frontend
-- **Framework:** React (via Vite)
-- **Maps:** Google Maps JavaScript API for route visualization and shuttle animations.
-- **State Management:** React Hooks and Context API.
-
-### Backend
-- **Framework:** Node.js & Express.js
-- **Database:** SQLite (`better-sqlite3`) for lightweight, high-performance data storage.
-- **Authentication:** JWT with `bcryptjs`.
-- **Core Engine:** True Road-Aligned Pathfinding using hundreds of interpolated coordinates to animate shuttles smoothly along actual city curves.
-
-### DevOps & Cloud Infrastructure
-- **Containerization:** Docker (Multi-stage build for frontend and backend).
-- **Hosting Platform:** Amazon ECS (Elastic Container Service).
-- **Container Registry:** Amazon ECR.
-- **CI/CD Pipeline:** Fully automated GitHub Actions workflow for zero-downtime rolling updates.
-
-## 🚀 How to Run Locally
-
-### Using Docker Compose (Recommended)
-1. Ensure Docker is installed and running.
-2. Clone the repository and navigate to the project directory.
-3. Run the following command:
-   ```bash
-   docker-compose up --build
-   ```
-4. Access the frontend at `http://localhost:5173` and the backend API at `http://localhost:5000`.
-
-### Manual Setup
-1. **Backend:**
-   ```bash
-   cd server
-   npm install
-   node db.js # Initialize SQLite DB
-   npm start
-   ```
-2. **Frontend:**
-   ```bash
-   npm install
-   npm run dev
-   ```
-
-## 📱 Mobile Integration
-To convert this web project into a working Android APK using Capacitor:
-1. Ensure the backend API base URL is set to the absolute URL of the hosted AWS ECS service (or local IP for emulator testing).
-2. Configure CORS in `server/index.js` to allow `capacitor://localhost` or `http://localhost`.
-3. Generate the Android project and build the APK using Android Studio.
+> **Living Documentation Rule:** See [AGENTS.md](./AGENTS.md). Whenever UI text tags, flows, components, APIs, schemas, or deployment setup change, all corresponding `.md` files must be updated together.
 
 ---
-*Conceptualized, designed, and developed by [Rahul Mali](https://r-v-2003.github.io/RAHUL_MALI_PORTFOLIO.github.io/)*
+
+## Live Architecture Overview
+
+| Layer | Implementation | Notes |
+| :--- | :--- | :--- |
+| **Commuter Mobile App (`/`)** | Vite 6 + Vanilla ES Modules + Leaflet (`src/main.js`) | Mobile-first Passenger (`P01`–`P09`) & Driver (`D01`–`D02`) flows, device-local profile, zero server login |
+| **Standalone Admin Portal (`/admin`)** | Multi-page Vite entry (`admin.html` + `src/admin/adminApp.js`) | Desktop 2-column Union Route Ops Console protected by `x-admin-key`, strictly separated from Commuter UI |
+| **Street & Gali Routing** | Two-Stage Hybrid Engine (`routingEngine.js` + `streetRouter.js`) | **Valhalla primary (`pedestrian` / `auto`) → OSRM backup → offline fallback**, LRU cached |
+| **Backend Server** | Node.js 22 + Express (`server/index.js`) | Serves `/api/*`, `/ws`, and static `dist/` (`index.html` + `admin.html`) |
+| **Database (Zero PII)** | SQLite (`data/chalo.db` via `better-sqlite3` / `node:sqlite`) | Stores **only** `routes`, `stops`, and `path_points`. Zero user/driver PII tables |
+| **Realtime Telemetry** | Native RFC 6455 WebSocket (`/ws` in `server/realtime.js`) | Ephemeral RAM rooms (`25s` shuttle TTL, `120s` wait TTL) + same-origin `BroadcastChannel` |
+| **AI Assistant (`Vyara`)** | Groq LLM (`qwen/qwen3.8-27b`) via `POST /api/chat` | Grounded in live route options (`Best Value`, `Cheapest ₹`, `Fastest`), multi-turn history |
+| **Deployment Ready** | `Dockerfile` + `docker-compose.yml` | Self-hosted `chalo-app` + Gujarat OpenStreetMap `valhalla` container (zero per-call fees) |
+
+---
+
+## Documentation Index
+
+- **[AGENTS.md](./AGENTS.md)** — Mandatory workspace agent rules & documentation sync map
+- **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)** & **[backend-architecture.md](./backend-architecture.md)** — Server modules, 2-stage routing, WebSocket rooms & feature flags
+- **[docs/API.md](./docs/API.md)** & **[api-design.md](./api-design.md)** — HTTP endpoints & `/ws` message schemas
+- **[docs/DATABASE.md](./docs/DATABASE.md)** — Route-only SQLite schema & `localStorage` state
+- **[docs/frontend/frontend-architecture.md](./docs/frontend/frontend-architecture.md)** — Commuter app screens (`P01`–`P09`, `D01`–`D02`) + Admin Portal (`/admin`)
+- **[docs/frontend/ui-design-system.md](./docs/frontend/ui-design-system.md)** — Tokens, gradients, icons, map markers & layout rules
+- **[docs/frontend/user-flow.md](./docs/frontend/user-flow.md)** — Passenger, Driver & Admin interactive flows
+- **[tech-stack.md](./tech-stack.md)**, **[system-design.md](./system-design.md)**, **[DEPLOYMENT.md](./DEPLOYMENT.md)** — Stack & production guide
+
+---
+
+## Quick Start
+
+### Development & Production Build
+```bash
+npm install
+npm run build
+npm test          # Runs tests/*.test.js
+npm run start     # Serves Commuter App at http://localhost:5050 & Admin Portal at http://localhost:5050/admin
+```
+
+### Self-Hosted Docker Production (With Gujarat Valhalla)
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for VPS setup, `ADMIN_KEY` rotation, and HTTPS/WebSocket proxy config.

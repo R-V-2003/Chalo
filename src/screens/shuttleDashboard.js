@@ -1,419 +1,521 @@
-// Shuttle Dashboard — Interactive Map Portal for Drivers (Frame 2 Match)
+// D01 Driver Corridor Selector & D02 Complete Driver Live Map Dashboard (Zero Server DB)
 import { icons } from '../utils/icons.js';
-import { router } from '../utils/router.js';
 import { locationService } from '../services/location.js';
 import { api } from '../api.js';
-import { storage } from '../utils/storage.js';
-import { showToast } from '../utils/toast.js';
+import { localProfile } from '../services/localProfile.js';
+import { realtime } from '../services/realtime.js';
 import { openDrawer, createDrawer } from '../components/drawer.js';
-import { walletService } from '../services/wallet.js';
+import { showToast } from '../utils/toast.js';
 
-let driverMap = null;
-let driverPosMarker = null;
-let mapLayers = [];
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDist(m) {
+  return m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)} km`;
+}
 
 export function createShuttleDashboardScreen() {
-  const user = storage.get('user');
-  if (!user || user.role !== 'shuttle') {
-    router.navigate('login');
-    return document.createElement('div');
-  }
-
   const screen = document.createElement('div');
-  screen.className = 'screen map-screen shuttle-dashboard-screen';
+  screen.className = 'screen driver-dashboard-screen';
   screen.id = 'shuttle-dashboard';
 
-  const avatarHtml = user.profile_photo 
-    ? `<img src="${user.profile_photo}" alt="Driver" style="width:100%;height:100%;object-fit:cover;" />`
-    : icons.driverPhoto;
+  const prof = localProfile.get();
 
   screen.innerHTML = `
-    <div id="shuttle-map-container" style="width:100%;height:100%;z-index:1;"></div>
-    
-    <div class="map-header">
-      <button class="btn-profile" id="driver-drawer-btn" aria-label="Menu" style="flex-direction:row;align-items:center;">
-        <div class="btn-profile-circle" style="padding:0;overflow:hidden;display:flex;">${avatarHtml}</div>
-        <div style="margin-left:8px;background:white;padding:4px 8px;border-radius:12px;box-shadow:var(--shadow-md);">
-          <div style="font-weight:700;font-size:0.9rem;">${user.name.split(' ')[0]}</div>
-          <div style="font-size:0.7rem;color:var(--text-sec);font-weight:600;">DRIVER</div>
-        </div>
-      </button>
-      <div style="display:flex;gap:8px;">
-        <button class="btn-locate" id="driver-recenter" aria-label="Re-center">${icons.crosshair}</button>
-        <button class="btn-locate" id="btn-logout" aria-label="Logout" style="background:#ea4335;">
-          <svg style="width:18px;height:18px;color:white;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        </button>
-      </div>
-    </div>
-
-    <div class="bottom-sheet driver-sheet" id="driver-bottom-sheet">
-      <div class="bottom-sheet-handle" id="driver-sheet-toggle">${icons.chevronDown}</div>
-      <div class="bottom-sheet-content" id="driver-routes-content">
-        <div style="text-align:center;padding:20px;"><div class="map-loading-spinner" style="margin:0 auto;"></div></div>
-      </div>
+    <div id="driver-view-root" class="driver-view-root">
+      <div class="loading-box"><div class="map-loading-spinner"></div><p>Loading driver corridors...</p></div>
     </div>
   `;
 
-  setTimeout(() => initDriverMap(screen, user), 100);
-  return screen;
-}
+  let driverMap = null;
+  let driverMarker = null;
+  let routeLayers = [];
+  let waitMarkers = [];
+  let guideLayers = [];
+  let broadcastTimer = null;
+  let simStepTimer = null;
+  let unsubWaits = null;
+  let selectedRouteId = prof.activeRouteId;
+  let activeSearch = '';
+  let activeUnion = 'all';
+  let allRoutes = [];
 
-async function initDriverMap(screen, user) {
-  const mapEl = screen.querySelector('#shuttle-map-container');
-  if (!mapEl || typeof L === 'undefined') return;
-
-  const pos = locationService.getPosition();
-  driverMap = L.map(mapEl, { zoomControl: false, attributionControl: false }).setView([pos.lat, pos.lng], 14);
-
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(driverMap);
-
-  // Add the driver's own glowing position dot
-  const el = L.divIcon({
-    className: '',
-    html: '<div class="user-marker"><div class="user-marker-pulse"></div><div class="user-marker-dot" style="background:var(--green-dark);"></div></div>',
-    iconSize: [40, 40], iconAnchor: [20, 20],
-  });
-  driverPosMarker = L.marker([pos.lat, pos.lng], { icon: el, zIndexOffset: 1000 }).addTo(driverMap);
-  locationService.onUpdate(p => {
-    if (driverPosMarker) driverPosMarker.setLatLng([p.lat, p.lng]);
-  });
-
-  // Events
-  screen.querySelector('#driver-drawer-btn')?.addEventListener('click', () => {
-    openDrawer();
-  });
-
-  screen.querySelector('#driver-recenter')?.addEventListener('click', () => {
-    const p = locationService.getPosition();
-    driverMap.flyTo([p.lat, p.lng], 14, { duration: 0.8 });
-  });
-
-  screen.querySelector('#btn-logout')?.addEventListener('click', () => {
-    storage.remove('auth_token');
-    storage.remove('user');
-    window.dispatchEvent(new Event('chalo-auth-change'));
-    router.navigate('splash');
-  });
-
-  // Ensure drawer exists
-  if (!document.querySelector('.drawer')) {
-    const { overlay, drawer } = createDrawer();
-    document.body.appendChild(overlay);
-    document.body.appendChild(drawer);
+  function cleanupDriverSession() {
+    if (broadcastTimer) { clearInterval(broadcastTimer); broadcastTimer = null; }
+    if (simStepTimer) { clearInterval(simStepTimer); simStepTimer = null; }
+    if (unsubWaits) { unsubWaits(); unsubWaits = null; }
+    routeLayers = [];
+    waitMarkers = [];
+    guideLayers = [];
+    if (driverMap) { try { driverMap.remove(); } catch {} driverMap = null; }
   }
 
-  const sheet = screen.querySelector('#driver-bottom-sheet');
-  const toggle = screen.querySelector('#driver-sheet-toggle');
-  toggle?.addEventListener('click', () => {
-    const isCollapsed = sheet.classList.toggle('collapsed');
-    toggle.innerHTML = isCollapsed ? icons.chevronUp : icons.chevronDown;
-  });
-
-  await loadDashboardState(screen, user);
-}
-
-async function loadDashboardState(screen, user) {
-  const content = screen.querySelector('#driver-routes-content');
-  clearMapLayers();
-
-  try {
-    // Refresh user context precisely
-    const freshUser = await api.getMe();
-    storage.set('user', freshUser);
-    Object.assign(user, freshUser);
-
-    if (user.active_route_id) {
-      const activeRoute = await api.getRoute(user.active_route_id);
-      drawActiveRouteOnMap(activeRoute);
-      renderActiveTripSheet(content, activeRoute, screen);
-    } else {
-      const allRoutes = await api.getRoutes();
-      drawPreviewPathsOnMap(allRoutes);
-      renderOfflineRouteSelection(content, allRoutes, screen);
+  function renderCorridorPicker() {
+    cleanupDriverSession();
+    const curProf = localProfile.get();
+    if (!selectedRouteId && allRoutes.length > 0) {
+      selectedRouteId = allRoutes[0].id;
     }
-  } catch (err) {
-    console.error('Driver dashboard error:', err);
-    content.innerHTML = '<div style="color:red;padding:20px;text-align:center;font-weight:700;">Connection Error</div>';
-  }
-}
 
-function clearMapLayers() {
-  mapLayers.forEach(l => {
-    if (driverMap) driverMap.removeLayer(l);
-  });
-  mapLayers = [];
-}
-
-function drawPreviewPathsOnMap(routes) {
-  routes.forEach(route => {
-    if (!route.path || route.path.length < 2) return;
-    const polyline = L.polyline(route.path, {
-      color: route.color || '#4285F4', weight: 3, opacity: 0.4, dashArray: '5 5'
-    }).addTo(driverMap);
-    mapLayers.push(polyline);
-  });
-}
-
-function drawActiveRouteOnMap(route) {
-  if (!route.path || route.path.length < 2) return;
-
-  // Embolden the primary driven line
-  const polyline = L.polyline(route.path, {
-    color: '#22A147', weight: 6, opacity: 0.9, smoothFactor: 1
-  }).addTo(driverMap);
-  mapLayers.push(polyline);
-
-  // Demand Heatmap Hotspots
-  const demandHotspots = [
-    { name: 'Gujarat University', lat: 23.0339, lng: 72.5467, count: 6, intensity: 0.8 },
-    { name: 'Drive-in Road Corner', lat: 23.0465, lng: 72.5335, count: 8, intensity: 0.9 },
-    { name: 'Vastrapur Lake Circle', lat: 23.0310, lng: 72.5230, count: 5, intensity: 0.7 }
-  ];
-
-  demandHotspots.forEach(spot => {
-    const heatCircle = L.circle([spot.lat, spot.lng], {
-      color: '#EA4335',
-      fillColor: '#FF5722',
-      fillOpacity: 0.25,
-      radius: 260
-    }).addTo(driverMap);
-    mapLayers.push(heatCircle);
-
-    const heatMarker = L.divIcon({
-      className: '',
-      html: `
-        <div class="driver-heat-chip">
-          <span>🔥</span> <strong>${spot.count} Waiting</strong>
-        </div>
-      `,
-      iconSize: [110, 30], iconAnchor: [55, 35]
+    const unions = ['all', ...new Set(allRoutes.map(r => r.union_name).filter(Boolean))];
+    const filtered = allRoutes.filter(r => {
+      const unionMatch = activeUnion === 'all' || r.union_name === activeUnion;
+      const q = activeSearch.trim().toLowerCase();
+      const textMatch = !q || r.name.toLowerCase().includes(q) || (r.stops || []).some(s => s.name.toLowerCase().includes(q));
+      return unionMatch && textMatch;
     });
-    const hm = L.marker([spot.lat, spot.lng], { icon: heatMarker, zIndexOffset: 2500 }).addTo(driverMap);
-    mapLayers.push(hm);
-  });
 
-  // Mark all stops with actual pins
-  route.stops.forEach((stop, i) => {
-    const stopIcon = L.divIcon({
-      className: '',
-      html: `<div style="width:24px;height:24px;background:white;border:3px solid var(--green-dark);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;box-shadow:0 3px 6px rgba(0,0,0,0.2);">${i+1}</div>`,
-      iconSize: [24,24], iconAnchor: [12,12]
-    });
-    const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon }).addTo(driverMap);
-    mapLayers.push(stopMarker);
-  });
+    const chosenRoute = allRoutes.find(r => r.id === Number(selectedRouteId)) || filtered[0] || allRoutes[0];
+    if (chosenRoute) selectedRouteId = chosenRoute.id;
 
-  // Recenter map exactly onto this journey
-  driverMap.flyToBounds(polyline.getBounds(), { padding: [40, 40], duration: 1.2 });
-
-  // SPAWN MOCKED ACTIVE PASSENGERS ON THIS ROUTE!
-  spawnMockPassengers(route.path);
-}
-
-function spawnMockPassengers(pathCoordinates) {
-  if (!pathCoordinates || pathCoordinates.length < 5) return;
-  const numPassengers = Math.floor(Math.random() * 3) + 2;
-
-  for (let i = 0; i < numPassengers; i++) {
-    const randomIdx = Math.floor(Math.random() * (pathCoordinates.length - 2)) + 1;
-    let [lat, lng] = pathCoordinates[randomIdx];
-    lat += (Math.random() - 0.5) * 0.0004;
-    lng += (Math.random() - 0.5) * 0.0004;
-
-    const passengerIcon = L.divIcon({
-      className: '',
-      html: `
-        <div style="width:40px;height:40px;background:var(--white);border-radius:50%;box-shadow:var(--shadow-md);border:2px solid var(--yellow-cta);overflow:hidden;animation: bounce 2s infinite ease-in-out;">
-          ${icons.illustrationPassenger}
-        </div>
-      `,
-      iconSize: [40, 40], iconAnchor: [20, 40]
-    });
-    
-    const pm = L.marker([lat, lng], { icon: passengerIcon, zIndexOffset: 2000 }).addTo(driverMap);
-    mapLayers.push(pm);
-  }
-
-  if (!document.getElementById('passenger-bounce-style')) {
-    const style = document.createElement('style');
-    style.id = 'passenger-bounce-style';
-    style.innerHTML = `@keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); }}`;
-    document.head.appendChild(style);
-  }
-}
-
-function renderOfflineRouteSelection(container, routes, screen) {
-  const walletColl = parseInt(sessionStorage.getItem('chalo_driver_wallet_coll') || '0', 10);
-  const totalShift = 612 + walletColl;
-
-  container.innerHTML = `
-    <div style="margin-bottom:20px;padding:8px 8px 0;">
-      <div class="driver-heat-banner">
-        <span>🔥 LIVE DEMAND HEATMAP</span>
-        <strong>34 Commuters currently waiting across Ahmedabad corridors</strong>
-      </div>
-      <h2 style="font-size:1.6rem;font-weight:900;color:var(--text);letter-spacing:-0.5px;margin-top:12px;">Ready to drive?</h2>
-      <p style="color:var(--text-sec);font-size:0.95rem;margin-top:4px;font-weight:500;">Select a corridor to start matching with high-demand passenger clusters.</p>
-    </div>
-
-    <div style="display:flex;gap:8px;margin-bottom:12px;background:var(--bg);padding:12px;border-radius:14px;">
-      <div style="flex:1;text-align:center;">
-        <div style="font-size:0.75rem;color:var(--text-sec);font-weight:700;">TODAY'S SHIFT</div>
-        <div style="font-size:1.2rem;font-weight:900;color:var(--green-dark);">₹${totalShift}</div>
-      </div>
-      <div style="width:1px;background:var(--border);"></div>
-      <div style="flex:1;text-align:center;">
-        <div style="font-size:0.75rem;color:var(--text-sec);font-weight:700;">TRIPS DONE</div>
-        <div style="font-size:1.2rem;font-weight:900;color:var(--text);">${18 + Math.floor(walletColl / 10)} Rides</div>
-      </div>
-      <div style="width:1px;background:var(--border);"></div>
-      <div style="flex:1;text-align:center;">
-        <div style="font-size:0.75rem;color:var(--text-sec);font-weight:700;">DIRECT WALLET</div>
-        <div style="font-size:1.2rem;font-weight:900;color:#F59E0B;">₹${walletColl}</div>
-      </div>
-    </div>
-
-    ${walletColl > 0 ? `
-      <div style="margin-bottom:14px;background:rgba(251,191,36,0.12);border:1.5px solid rgba(251,191,36,0.4);border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:1.2rem;">⚡</span>
-          <div>
-            <div style="font-weight:800;font-size:0.85rem;color:var(--text);">Direct CHALO Wallet Settlement</div>
-            <div style="font-size:0.75rem;color:var(--text-sec);">Instant auto bank credit • 0% fee • 0 network lag</div>
+    const root = screen.querySelector('#driver-view-root');
+    root.innerHTML = `
+      <div class="d01-wrap">
+        <div class="d01-hero">
+          <div class="d01-top-bar">
+            <button class="hdr-circle-btn" id="d01-menu" aria-label="Menu">${icons.menu}</button>
+            <span class="badge-local-pill">Local-First Driver</span>
           </div>
+          <h1>Driver Shift Setup</h1>
+          <p>Select your verified union corridor and stream live GPS directly to nearby commuters.</p>
         </div>
-        <div style="font-weight:900;font-size:1.1rem;color:#F59E0B;">+₹${walletColl}</div>
-      </div>
-    ` : ''}
 
-    <div style="font-size:0.8rem;font-weight:800;color:var(--text);text-transform:uppercase;margin-bottom:12px;padding:0 8px;letter-spacing:1px;opacity:0.7;">Active Corridors</div>
-    <div style="display:flex;flex-direction:column;gap:12px;padding-bottom:16px;">
-      ${routes.map(r => `
-        <div class="stop-card" style="border:none;background:var(--white);box-shadow:var(--shadow-sm);border-left:6px solid ${r.color||'var(--yellow)'};padding:16px;">
-          <div class="stop-card-info">
-            <div style="font-weight:800;font-size:1.1rem;color:var(--text);line-height:1.2;margin-bottom:4px;">${r.name}</div>
-            <div style="display:flex;gap:14px;font-size:0.85rem;color:var(--text-sec);font-weight:600;">
-              <span>${r.stop_count} Stops</span>
-              <span>₹${r.fare} Fare</span>
-              <span style="color:var(--green-dark);">⭐ 94% Demand</span>
+        <div class="d01-sheet">
+          <div class="d01-profile-card">
+            <div class="sdc-avatar">${icons.driverPhoto}</div>
+            <div class="d01-prof-meta">
+              <div class="sdc-name">${curProf.name}</div>
+              <div class="d01-plate-row">
+                <input type="text" id="d01-plate-input" class="d01-plate-input" value="${curProf.vehicleNumber || 'GJ 01 BX 1234'}" maxlength="16" aria-label="Auto registration plate" />
+                <button class="d01-plate-save" id="d01-plate-save">Save Plate</button>
+              </div>
             </div>
           </div>
-          <button class="start-route-btn" data-id="${r.id}" style="background:var(--green-dark);color:white;padding:12px 24px;border-radius:16px;font-weight:800;font-size:0.95rem;box-shadow:var(--shadow-sm);transition:transform 150ms;">
-            START
+
+          <div class="d01-filter-wrap">
+            <div class="where-search-pill d01-search-pill">
+              <span class="where-icon">${icons.search}</span>
+              <input type="text" id="d01-route-search" class="where-input" value="${activeSearch}" placeholder="Filter corridor or stop..." autocomplete="off" />
+            </div>
+            ${unions.length > 1 ? `
+              <div class="d01-union-chips">
+                ${unions.map(u => `
+                  <button class="filter-chip ${activeUnion === u ? 'active' : ''}" data-union="${u}">
+                    ${u === 'all' ? 'All Unions' : u.replace(' Auto Union', '')}
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sub-label">SELECT ACTIVE SHUTTLE CORRIDOR (${filtered.length})</div>
+          <div class="d01-routes-list" id="d01-routes-list">
+            ${filtered.length === 0 ? `
+              <div class="empty-plan-card">No matching corridor found. Clear search filter to view all routes.</div>
+            ` : filtered.map(r => {
+              const stopsPreview = (r.stops || []).map(s => s.name).slice(0, 4).join(' → ');
+              return `
+                <button class="d01-route-card ${Number(selectedRouteId) === r.id ? 'selected' : ''}" data-route-id="${r.id}">
+                  <div class="d01-card-left">
+                    <div class="d01-r-name">${r.name}</div>
+                    <div class="d01-r-meta">${r.distance} km • ${(r.stops || []).length} stops • Every ${r.frequency_min || 6} min</div>
+                    ${stopsPreview ? `<div class="d01-r-stops">${stopsPreview}${(r.stops || []).length > 4 ? ' ...' : ''}</div>` : ''}
+                  </div>
+                  <span class="rc-fare-pill">₹${r.fare}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="d01-sticky-cta">
+          <button class="btn-cta-ink" id="btn-go-online" ${!chosenRoute ? 'disabled' : ''}>
+            ${chosenRoute ? `GO ONLINE • ${chosenRoute.name}` : 'SELECT A CORRIDOR'}
           </button>
         </div>
-      `).join('')}
-    </div>
-  `;
+      </div>
+    `;
 
-  container.querySelectorAll('.start-route-btn').forEach(btn => {
-    btn.addEventListener('click', async (e) => {
-      const routeId = parseInt(btn.dataset.id);
-      btn.style.transform = 'scale(0.95)';
-      btn.textContent = '...';
-      try {
-        await api.setShuttleRoute(routeId);
-        showToast('You are now active online! 🛺');
-        loadDashboardState(screen, storage.get('user'));
-      } catch (err) {
-        showToast('Failed to assign route');
-        btn.textContent = 'START';
-        btn.style.transform = 'scale(1)';
-      }
+    root.querySelector('#d01-menu')?.addEventListener('click', openDrawer);
+
+    root.querySelector('#d01-plate-save')?.addEventListener('click', () => {
+      const val = root.querySelector('#d01-plate-input')?.value?.trim().toUpperCase();
+      if (!val) { showToast('Enter a valid auto plate'); return; }
+      localProfile.save({ vehicleNumber: val });
+      showToast(`Plate updated locally: ${val}`);
     });
-  });
-}
 
-function renderActiveTripSheet(container, route, screen) {
-  let currentSeats = 2;
-  const walletColl = parseInt(sessionStorage.getItem('chalo_driver_wallet_coll') || '0', 10);
-
-  container.innerHTML = `
-    <div style="background:var(--white);border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow-md);display:flex;flex-direction:column;gap:16px;">
-      
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;">
-        <div>
-          <div style="display:inline-block;padding:4px 10px;background:rgba(34,161,71,0.1);color:var(--green-dark);border-radius:8px;font-weight:900;font-size:0.75rem;letter-spacing:1px;margin-bottom:8px;text-transform:uppercase;">
-            ● ON-DUTY ACTIVE
-          </div>
-          <div style="font-size:1.3rem;font-weight:900;color:var(--text);line-height:1.2;">${route.name}</div>
-        </div>
-        <div style="text-align:right;background:var(--bg);padding:8px 12px;border-radius:var(--r-md);border:1px solid var(--border);">
-          <div style="font-size:0.7rem;font-weight:800;color:var(--text-sec);text-transform:uppercase;">Fare</div>
-          <div style="font-weight:900;font-size:1.4rem;color:var(--green-darker);">₹${route.fare}</div>
-        </div>
-      </div>
-
-      <!-- Direct Wallet Passenger Credit Alert -->
-      <div style="background:rgba(251,191,36,0.1);border:1.5px solid rgba(251,191,36,0.3);border-radius:12px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:1.2rem;">⚡</span>
-          <div>
-            <div style="font-weight:800;font-size:0.85rem;color:var(--text);">Direct Wallet Fast-Pass Active</div>
-            <div style="font-size:0.72rem;color:var(--text-sec);">Zero UPI lag • Instant driver shift credits</div>
-          </div>
-        </div>
-        <div style="font-weight:900;font-size:1.1rem;color:#F59E0B;">+₹${walletColl}</div>
-      </div>
-
-      <!-- Live Seat Occupancy Adjuster -->
-      <div class="driver-seat-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:0.8rem;font-weight:800;color:var(--text);text-transform:uppercase;">Available Seats</span>
-          <span id="driver-seat-label" style="font-weight:800;color:var(--green-dark);font-size:0.9rem;">🟢 2 Seats Free</span>
-        </div>
-        <div class="seat-selector-row">
-          ${[0, 1, 2, 3, 4].map(s => `
-            <button class="seat-select-btn ${s === 2 ? 'active' : ''}" data-seats="${s}">
-              ${s === 0 ? 'Full' : `${s} Free`}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <!-- AI Demand Alert -->
-      <div class="ai-demand-alert">
-        <span class="ai-alert-icon">⚡</span>
-        <div>
-          <strong>AI Corridor Tip:</strong> 3 passengers waiting near Drive-in Road corner. Expected ₹30 extra revenue on this trip.
-        </div>
-      </div>
-
-      <button id="end-trip-btn" style="width:100%;padding:16px;background:#EA4335;color:white;font-weight:900;font-size:1rem;border-radius:var(--r-xl);box-shadow:0 6px 20px rgba(234,67,53,0.25);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;">
-        <svg style="width:20px;height:20px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
-        END TRIP / GO OFFLINE
-      </button>
-    </div>
-  `;
-
-  // Seat Selector Click
-  container.querySelectorAll('.seat-select-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      container.querySelectorAll('.seat-select-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const seats = parseInt(btn.dataset.seats);
-      const label = container.querySelector('#driver-seat-label');
-      if (label) {
-        label.textContent = seats === 0 ? '🔴 Auto Full' : `🟢 ${seats} Seats Free`;
-      }
-      try {
-        await api.updateOccupancy(route.id, seats, 4);
-        showToast(`Seat capacity updated: ${seats === 0 ? 'Full' : `${seats} Available`}`);
-      } catch (err) {
-        showToast('Updated seat status');
-      }
+    root.querySelector('#d01-route-search')?.addEventListener('input', (e) => {
+      activeSearch = e.target.value;
+      renderCorridorPicker();
     });
-  });
 
-  document.getElementById('end-trip-btn')?.addEventListener('click', async (e) => {
-    e.target.textContent = 'ENDING...';
-    try {
-      await api.setShuttleRoute(null);
-      showToast('You are safely offline.');
-      loadDashboardState(screen, storage.get('user'));
-    } catch (err) {
-      showToast('Failed to end trip');
-      e.target.textContent = 'END TRIP / GO OFFLINE';
+    root.querySelectorAll('.d01-union-chips .filter-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeUnion = btn.dataset.union;
+        renderCorridorPicker();
+      });
+    });
+
+    root.querySelectorAll('.d01-route-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedRouteId = Number(btn.dataset.routeId);
+        const picked = allRoutes.find(r => r.id === selectedRouteId);
+        root.querySelectorAll('.d01-route-card').forEach(c =>
+          c.classList.toggle('selected', Number(c.dataset.routeId) === selectedRouteId)
+        );
+        const goBtn = root.querySelector('#btn-go-online');
+        if (goBtn && picked) goBtn.textContent = `GO ONLINE • ${picked.name}`;
+      });
+    });
+
+    root.querySelector('#btn-go-online')?.addEventListener('click', () => {
+      const chosen = allRoutes.find(r => r.id === Number(selectedRouteId)) || allRoutes[0];
+      if (!chosen) return;
+      localProfile.setActiveRouteId(chosen.id);
+      renderOnlineMap(chosen);
+      showToast(`ONLINE on ${chosen.name}`);
+    });
+  }
+
+  function renderOnlineMap(route) {
+    cleanupDriverSession();
+    const root = screen.querySelector('#driver-view-root');
+    const curProf = localProfile.get();
+    let seatsFree = Number.isFinite(Number(curProf.seatsFree)) ? Number(curProf.seatsFree) : 3;
+
+    root.innerHTML = `
+      <div class="map-screen" style="position:relative;width:100%;height:100%;">
+        <div id="driver-map-container" style="width:100%;height:100%;z-index:1;"></div>
+
+        <div class="map-header">
+          <button class="hdr-circle-btn" id="d02-menu" aria-label="Menu">${icons.menu}</button>
+          <div class="online-status-pill" title="${route.name}">ONLINE • ${route.name}</div>
+          <button class="btn-locate" id="d02-recenter" aria-label="Recenter">${icons.gps}</button>
+        </div>
+
+        <div class="map-osm-badge">© OpenStreetMap • Valhalla</div>
+
+        <div class="bottom-sheet driver-sheet driver-sheet-v2" id="driver-sheet">
+          <button class="bottom-sheet-handle" id="driver-sheet-toggle" aria-label="Collapse or expand driver sheet">
+            ${icons.chevronDown}
+          </button>
+          <div class="bottom-sheet-content">
+            <div class="d02-next-stop-bar" id="d02-next-stop-bar">
+              <div>
+                <div class="d02-ns-kicker">NEXT CORRIDOR STOP</div>
+                <div class="d02-ns-name" id="d02-ns-name">${route.stops?.[0]?.name || route.name}</div>
+              </div>
+              <div class="d02-ns-right">
+                <span class="pill-yellow">₹${route.fare}</span>
+                <button class="btn-sim-gps" id="btn-sim-move">${icons.play} <span>Drive Sim</span></button>
+              </div>
+            </div>
+
+            <div class="d02-seats-row">
+              <span class="d02-seats-lbl">Open Seats:</span>
+              <div class="d02-seat-pills" id="d02-seat-pills">
+                ${[3, 2, 1, 0].map(n => `
+                  <button class="d02-seat-btn ${seatsFree === n ? 'active' : ''}" data-seats="${n}">
+                    ${n === 0 ? 'Full' : `${n} Seat${n > 1 ? 's' : ''}`}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="d02-sheet-hdr">
+              <h2 id="wait-count-title">Waiting Commuters (0)</h2>
+              <span class="badge-green-soft">${curProf.vehicleNumber || 'GJ 01 BX 1234'}</span>
+            </div>
+
+            <div class="wait-requests-list" id="wait-requests-list"></div>
+
+            <button class="btn-cta-danger" id="btn-go-offline">END SHIFT (GO OFFLINE)</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    root.querySelector('#d02-menu')?.addEventListener('click', openDrawer);
+
+    const dSheet = root.querySelector('#driver-sheet');
+    const dToggle = root.querySelector('#driver-sheet-toggle');
+    dToggle?.addEventListener('click', () => {
+      const isCollapsed = dSheet.classList.toggle('collapsed');
+      dToggle.innerHTML = isCollapsed ? icons.chevronUp : icons.chevronDown;
+      dToggle.setAttribute('aria-label', isCollapsed ? 'Expand driver sheet' : 'Collapse driver sheet');
+    });
+
+    setTimeout(() => {
+      const mapEl = root.querySelector('#driver-map-container');
+      if (!mapEl || typeof L === 'undefined') return;
+
+      const startPt = route.path?.[0] || [locationService.getPosition().lat, locationService.getPosition().lng];
+      let driverPos = { lat: startPt[0], lng: startPt[1] };
+
+      driverMap = L.map(mapEl, { zoomControl: false, attributionControl: false }).setView([driverPos.lat, driverPos.lng], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(driverMap);
+
+      if (route.path && route.path.length >= 2) {
+        const line = L.polyline(route.path, { color: '#187C35', weight: 5, opacity: 0.9 }).addTo(driverMap);
+        routeLayers.push(line);
+        driverMap.fitBounds(line.getBounds(), { padding: [46, 46] });
+      }
+
+      // Render numbered corridor stop pins so Driver clearly tracks upcoming stops
+      (route.stops || []).forEach((st, idx) => {
+        const stopPin = L.marker([st.lat, st.lng], {
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="driver-stop-badge">${idx + 1}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+          }),
+        })
+          .bindTooltip(`${idx + 1}. ${st.name}`, { direction: 'top' })
+          .addTo(driverMap);
+        routeLayers.push(stopPin);
+      });
+
+      driverMarker = L.marker([driverPos.lat, driverPos.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="shuttle-map-pin driver-self">${icons.shuttleMini}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        }),
+        zIndexOffset: 1000,
+      }).addTo(driverMap);
+
+      function updateNextStopLabel() {
+        const stops = route.stops || [];
+        if (stops.length === 0) return;
+        let closest = stops[0];
+        let minD = Infinity;
+        stops.forEach(s => {
+          const d = haversineMeters(driverPos.lat, driverPos.lng, s.lat, s.lng);
+          if (d < minD) {
+            minD = d;
+            closest = s;
+          }
+        });
+        const nsEl = root.querySelector('#d02-ns-name');
+        if (nsEl) nsEl.textContent = `${closest.name} (${formatDist(minD)})`;
+      }
+
+      function sendGpsBeat() {
+        realtime.broadcastDriverLocation({
+          routeId: route.id,
+          lat: driverPos.lat,
+          lng: driverPos.lng,
+          heading: 45,
+          seatsFree,
+        });
+        updateNextStopLabel();
+      }
+
+      function clearGuideLayers() {
+        guideLayers.forEach(l => { try { driverMap.removeLayer(l); } catch {} });
+        guideLayers = [];
+      }
+
+      async function guideDriverToPassenger(waitReq) {
+        clearGuideLayers();
+        try {
+          const snapped = await api.snapRoadPath(
+            [
+              [driverPos.lat, driverPos.lng],
+              [waitReq.lat, waitReq.lng],
+            ],
+            'auto'
+          );
+          const pts = Array.isArray(snapped?.path) && snapped.path.length >= 2
+            ? snapped.path
+            : [[driverPos.lat, driverPos.lng], [waitReq.lat, waitReq.lng]];
+          const gLine = L.polyline(pts, {
+            color: '#151515',
+            weight: 4,
+            dashArray: '6 5',
+            opacity: 0.9,
+          }).addTo(driverMap);
+          guideLayers.push(gLine);
+          driverMap.fitBounds(L.latLngBounds(pts), { padding: [55, 55] });
+          realtime.ackWaitRequest({ routeId: route.id, passengerPeerId: waitReq.peerId, status: 'acknowledged' });
+          showToast(`Guided to ${waitReq.passengerName} (${formatDist(snapped?.distanceM || 200)})`);
+        } catch {
+          driverMap.flyTo([waitReq.lat, waitReq.lng], 15.5, { duration: 0.5 });
+        }
+      }
+
+      realtime.subscribe(route.id);
+      sendGpsBeat();
+      broadcastTimer = setInterval(sendGpsBeat, 4000);
+
+      root.querySelectorAll('#d02-seat-pills .d02-seat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          seatsFree = Number(btn.dataset.seats);
+          localProfile.save({ seatsFree });
+          root.querySelectorAll('#d02-seat-pills .d02-seat-btn').forEach(b =>
+            b.classList.toggle('active', Number(b.dataset.seats) === seatsFree)
+          );
+          sendGpsBeat();
+          showToast(seatsFree === 0 ? 'Marked Shuttle Full' : `Broadcast ${seatsFree} open seat(s)`);
+        });
+      });
+
+      locationService.onUpdate(p => {
+        if (!simStepTimer && driverMap && driverMarker) {
+          driverPos = { lat: p.lat, lng: p.lng };
+          driverMarker.setLatLng([driverPos.lat, driverPos.lng]);
+          updateNextStopLabel();
+        }
+      });
+
+      root.querySelector('#d02-recenter')?.addEventListener('click', () => {
+        driverMap.flyTo([driverPos.lat, driverPos.lng], 14.5, { duration: 0.7 });
+      });
+
+      let pathIdx = 0;
+      const simBtn = root.querySelector('#btn-sim-move');
+      simBtn?.addEventListener('click', () => {
+        if (simStepTimer) {
+          clearInterval(simStepTimer);
+          simStepTimer = null;
+          simBtn.innerHTML = `${icons.play} <span>Drive Sim</span>`;
+          return;
+        }
+        simBtn.innerHTML = `${icons.pause} <span>Pause</span>`;
+        simStepTimer = setInterval(() => {
+          if (!route.path || route.path.length === 0) return;
+          pathIdx = (pathIdx + 3) % route.path.length;
+          const pt = route.path[pathIdx];
+          driverPos = { lat: pt[0], lng: pt[1] };
+          if (driverMarker) driverMarker.setLatLng([driverPos.lat, driverPos.lng]);
+          sendGpsBeat();
+          renderWaits();
+        }, 1800);
+      });
+
+      function renderWaits() {
+        waitMarkers.forEach(m => { try { driverMap.removeLayer(m); } catch {} });
+        waitMarkers = [];
+
+        const requests = realtime.getWaitRequests(route.id);
+        const titleEl = root.querySelector('#wait-count-title');
+        const listEl = root.querySelector('#wait-requests-list');
+        if (titleEl) titleEl.textContent = `Waiting Commuters (${requests.length})`;
+
+        if (requests.length === 0) {
+          clearGuideLayers();
+          listEl.innerHTML = `
+            <div class="wait-empty-box">
+              No active wait requests on <strong>${route.name}</strong> yet. When a passenger taps <em>REQUEST TO WAIT</em>, their live pickup pin &amp; distance appear here.
+            </div>
+          `;
+        } else {
+          listEl.innerHTML = requests.map((w, idx) => {
+            const dM = Math.round(haversineMeters(driverPos.lat, driverPos.lng, w.lat, w.lng));
+            const marker = L.marker([w.lat, w.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: `<div class="driver-wait-pin"><span>${w.passengerName.split(' ')[0]} • ${formatDist(dM)}</span></div>`,
+                iconSize: [100, 26],
+                iconAnchor: [50, 26],
+              }),
+              zIndexOffset: 950,
+            }).addTo(driverMap);
+            waitMarkers.push(marker);
+
+            return `
+              <div class="wait-request-card" data-wait-idx="${idx}">
+                <div class="wrc-main">
+                  <div class="wrc-name">${w.passengerName} ${w.acknowledged ? '<span class="wrc-ack-tag">ACK</span>' : ''}</div>
+                  <div class="wrc-stop">${w.pickupStop} • ${formatDist(dM)} ahead</div>
+                </div>
+                <div class="wrc-actions">
+                  <button class="wrc-btn-guide" data-guide-idx="${idx}">Guide</button>
+                  <button class="wrc-btn-pickup" data-pickup-idx="${idx}">Picked Up</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          listEl.querySelectorAll('[data-guide-idx]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const w = requests[Number(btn.dataset.guideIdx)];
+              if (w) guideDriverToPassenger(w);
+            });
+          });
+
+          listEl.querySelectorAll('[data-pickup-idx]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const w = requests[Number(btn.dataset.pickupIdx)];
+              if (!w) return;
+              realtime.ackWaitRequest({ routeId: route.id, passengerPeerId: w.peerId, status: 'picked_up' });
+              if (seatsFree > 0) {
+                seatsFree -= 1;
+                localProfile.save({ seatsFree });
+                root.querySelectorAll('#d02-seat-pills .d02-seat-btn').forEach(b =>
+                  b.classList.toggle('active', Number(b.dataset.seats) === seatsFree)
+                );
+                sendGpsBeat();
+              }
+              showToast(`Picked up ${w.passengerName}`);
+              renderWaits();
+            });
+          });
+        }
+      }
+
+      renderWaits();
+      unsubWaits = realtime.onWaitRequests(renderWaits);
+
+      root.querySelector('#btn-go-offline')?.addEventListener('click', () => {
+        realtime.goOffline(route.id);
+        localProfile.setActiveRouteId(null);
+        selectedRouteId = null;
+        showToast('Shift ended • You are OFFLINE');
+        renderCorridorPicker();
+      });
+    }, 50);
+  }
+
+  setTimeout(async () => {
+    if (!document.querySelector('#drawer')) {
+      const created = createDrawer();
+      document.body.appendChild(created.overlay);
+      document.body.appendChild(created.drawer);
     }
-  });
+    try {
+      allRoutes = await api.getRoutes();
+      const active = allRoutes.find(r => r.id === Number(localProfile.get().activeRouteId));
+      if (active) renderOnlineMap(active);
+      else renderCorridorPicker();
+    } catch (err) {
+      screen.querySelector('#driver-view-root').innerHTML =
+        `<div class="empty-plan-card" style="margin:24px;color:#D64545;">Could not load routes (${err.message}).</div>`;
+    }
+
+    const observer = new MutationObserver(() => {
+      if (!document.body.contains(screen)) {
+        if (localProfile.get().activeRouteId) {
+          realtime.goOffline(localProfile.get().activeRouteId);
+        }
+        cleanupDriverSession();
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.getElementById('app'), { childList: true });
+  }, 50);
+
+  return screen;
 }

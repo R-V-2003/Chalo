@@ -1,5 +1,7 @@
 # DevOps & Cloud Deployment Report
 
+> **Archival Notice (Academic DevOps Report):** For the current Docker + Self-Hosted Gujarat Valhalla production setup and commands, see [DEPLOYMENT.md](./DEPLOYMENT.md), [docker-compose.yml](./docker-compose.yml), and [AGENTS.md](./AGENTS.md).
+
 ## CHALO — AI-Powered Ride-Hailing Platform
 
 ---

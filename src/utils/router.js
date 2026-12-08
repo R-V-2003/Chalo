@@ -48,6 +48,7 @@ class Router {
     this.currentScreen = name;
 
     app.appendChild(newEl);
+    window.dispatchEvent(new CustomEvent('chalo-route-change', { detail: { name } }));
     
     // Force reflow for animation
     newEl.offsetHeight;
@@ -70,6 +71,7 @@ class Router {
     }
     
     this.currentScreen = prevName;
+    window.dispatchEvent(new CustomEvent('chalo-route-change', { detail: { name: prevName } }));
 
     // If the previous screen is already safely in the DOM (underneath the closing overlay), we don't need to re-render it
     const prevEl = app.querySelector(`.screen[data-view="${prevName}"]`);

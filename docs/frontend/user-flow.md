@@ -1,359 +1,77 @@
-# Chalo Passenger App User Flow
+# CHALO Application User & Admin Flows
 
-## 1. Main Flow
+---
+
+## 1. Passenger Commuter Flow (`/` — Mobile SPA)
 
 ```text
-SPLASH
-  ↓
-LOCATION PERMISSION
-  ↓
-HOME / MAP
-  ↓
-NEARBY ROUTES
-  ↓
-ROUTE DETAIL
-  ↓
-REQUEST TO WAIT
-  ↓
-LIVE TRIP
-  ↓
-TRIP COMPLETE
-  ↓
-REVIEW
+P01 Splash (checks navigator.permissions geolocation)
+  ├─ granted ──▶ P03 Local Setup (or P04 Explore Map if already configured)
+  └─ prompt/denied ──▶ P02 Location (GPS button OR 5 Ahmedabad quick-pick hubs)
+         ▼
+P03 Quick Local Setup (Name, City, Role: Passenger / Driver — localStorage only)
+         ▼
+P04 Explore Map
+  ├─ Yellow-Green Sheet (48px-hit Up/Down chevron tab toggle + touch swipe down/up)
+  ├─ Destination Search ("X to Y" or place autocomplete), "Pin" trigger & 1-tap Hub Chips (Iskcon, Thaltej, Navrangpura, Paldi, Satellite Rd)
+  ├─ Compact Corridor Cards (Fare ₹, walk min + nearest Board Stop, live shuttles, inline side mini-map, chevron)
+  └─ Floating Vyara Face FAB (/icons/dp.jpg) ──▶ P09 Vyara AI Multi-Turn Sheet
+         ▼
+P05 Route Finder & Street Turn-by-Turn Breakdown
+  ├─ Filters: [Shuttle First] | [Cheapest ₹] | [Fastest]
+  ├─ Curved Valhalla gali/street walk polyline on map + junction turn dots
+  └─ Expandable "Turn-by-Turn Street Guide" (click any turn row to fly map to corner)
+         ▼
+P06 Expanded Corridor & Live Shuttles (Tap any live driver with open seat count)
+         ▼
+P07 Trip Details (Cream/Gold Card, Fixed Fare ₹, Pickup walk, "REQUEST TO WAIT", local review)
+         ▼
+P08 Live Tracking (Live ETA countdown, Driver acknowledgement status, "I've Boarded" / "Cancel")
 ```
 
 ---
 
-## 2. Splash
+## 2. Shuttle Driver Flow (`D01`–`D02` via Setup or Drawer `Switch to Driver Mode`)
 
-### User sees
-- Chalo logo
-- yellow → lime/green gradient
+```text
+D01 Driver Shift Setup
+  ├─ Edit local Auto Registration Plate inline
+  ├─ Search corridor / filter by Union chips
+  ├─ Preview route distance, headway, stops & fare
+  └─ Sticky bottom CTA: [GO ONLINE • <Route>]
+         ▼
+D02 Driver Live Shift Map Dashboard
+  ├─ Top header: Menu | ONLINE • <Route> | Recenter GPS (+ OSM/Valhalla badge)
+  ├─ Map: Green route polyline + numbered Corridor Stop markers + Driver self pin (28x28)
+  ├─ Next Corridor Stop auto-distance readout + [Drive Sim] toggle
+  ├─ Live Open Seats Bar: [3 Seats] [2 Seats] [1 Seat] [Full] ──▶ broadcasts over /ws
+  ├─ Waiting Commuters List (from Passenger P07/P08 pins):
+  │    ├─ [Guide] ──▶ Valhalla auto route drawn to passenger + marks ACK on passenger UI
+  │    └─ [Picked Up] ──▶ Clears wait pin via /ws & decrements open seats
+  └─ [END SHIFT (GO OFFLINE)] ──▶ Broadcasts driver:offline & returns to D01
+```
 
-### Logic
-- restore session
-- restore last known location if available
-- load feature flags
-- prepare map
-
-Then route to permission or home.
+*(Note: Floating Vyara AI widget automatically hides on Driver, Setup, Trip, and Tracking views so action CTAs remain unobstructed.)*
 
 ---
 
-## 3. Location Permission
-
-Primary CTA:
-
-`USE MY LOCATION`
-
-Secondary:
-
-`SKIP FOR NOW`
-
-### If granted
+## 3. Standalone Union & Ops Admin Flow (`/admin` Web Portal)
 
 ```text
-→ Home
-```
-
-### If denied
-
-```text
-→ Home with manual location mode
-```
-
-Do not repeatedly show the native permission dialog without explaining why.
-
----
-
-## 4. Home
-
-### Goal
-
-Answer:
-
-> “What shared shuttles can I take from here?”
-
-Show:
-
-- current location
-- nearby routes
-- route cards
-- fare
-- pickup distance
-- ETA when available
-
-Primary interaction:
-
-Tap route card.
-
----
-
-## 5. Route Selection
-
-Example:
-
-```text
-Akbarnagar → Satellite Road
-₹10
-```
-
-The user sees:
-
-- route map
-- route line
-- stops
-- nearest pickup
-- next shuttle
-- ETA
-- fare
-- reliability
-
-Then:
-
-`REQUEST TO WAIT`
-
-The wording intentionally matches the prototype.
-
----
-
-## 6. Request to Wait
-
-When selected:
-
-```text
-request sent
- ↓
-driver/service acknowledges
- ↓
-live trip begins
-```
-
-If the product eventually does not require a driver acceptance workflow, the backend can transition directly to a waiting/tracking state.
-
-Do not hard-code this assumption in the UI architecture.
-
----
-
-## 7. Live Trip
-
-Show:
-
-- live map
-- vehicle marker
-- route line
-- driver name
-- driver image
-- vehicle registration
-- ETA
-- origin
-- destination
-- current status
-
-Primary status examples:
-
-```text
-15 min away
-Arriving at pickup
-Board now
-Trip in progress
-```
-
----
-
-## 8. Safety
-
-Accessible during an active trip:
-
-```text
-Share trip
-SOS
-Report issue
-```
-
-These should remain visually secondary to navigation but easy to reach.
-
----
-
-## 9. Trip Completion
-
-When backend marks:
-
-`COMPLETED`
-
-show:
-
-```text
-Trip completed
-★★★★★
-Write a review
-```
-
-Optional structured feedback follows.
-
----
-
-## 10. Error Flows
-
-### No route
-
-```text
-No shared shuttle found
-Try a nearby pickup point
-```
-
-### No live shuttle
-
-```text
-Route available
-No shuttle is currently live
-```
-
-### GPS stale
-
-```text
-Location updated 2 min ago
-Live position may be delayed
-```
-
-### Network failure
-
-```text
-You're offline
-Showing saved route information
-```
-
-### API failure
-
-```text
-Something went wrong
-Try again
-```
-
----
-
-## 11. Future Flow: Occupancy
-
-```text
-Route
- ↓
-Next shuttle
- ↓
-ETA
- ↓
-Occupancy
- ├─ Seats available
- ├─ Filling up
- └─ Likely full
-```
-
-Only show occupancy confidence when backend supplies it.
-
----
-
-## 12. Future Flow: Smart Pickup
-
-```text
-Destination
- ↓
-Route
- ↓
-Recommended pickup
- ↓
-Why?
-"Faster boarding at this stop"
- ↓
-Navigate to pickup
-```
-
----
-
-## 13. Future Flow: Bhaya
-
-Entry points:
-
-- home
-- route screen
-- trip screen
-
-Examples:
-
-```text
-"GU se Thaltej ka shuttle?"
-"Agla shuttle kitne minute mein hai?"
-"₹10 wala route kaunsa hai?"
-"Main kis stop par wait karun?"
-```
-
-Bhaya should respond using verified backend tools.
-
----
-
-## 14. Future Flow: Multimodal
-
-```text
-Origin
- ↓
-Destination
- ↓
-Shared auto
- + bus
- + metro
- + walking
- ↓
-best journey
-```
-
-This must remain an extension of the existing route-first architecture, not a replacement of it.
-
----
-
-## 15. Navigation Rules
-
-Back button:
-
-- live trip → confirm before leaving
-- route detail → home
-- review → trip history/home
-
-Never allow accidental navigation to destroy an active trip state.
-
----
-
-## 16. Empty State Philosophy
-
-Every empty state should explain:
-
-1. what happened
-2. why it matters
-3. what the user can do next
-
-Bad:
-
-`No data`
-
-Good:
-
-`No shared shuttle is live nearby. Try the next pickup point.`
-
----
-
-## 17. UX Principle
-
-The app should reduce uncertainty at every step:
-
-```text
-Where am I?
- ↓
-Where can I go?
- ↓
-Where is my pickup?
- ↓
-Where is my shuttle?
- ↓
-When will it arrive?
- ↓
-How much will it cost?
- ↓
-Can I trust the ride?
+Navigate to /admin (completely separate desktop layout from Commuter App)
+  ▼
+Passcode Gate (verifies x-admin-key against GET /api/routes/admin/verify)
+  ▼
+Ops Workspace
+  ├─ Live KPI Strip: Corridors Active/Total | Mapped Stops | Live Shuttles & Waiting (RAM) | Valhalla Status
+  ├─ Tab 1 — Directory:
+  │    ├─ Filter by Union & Search text
+  │    ├─ Inspect corridor geometry & stops on full-height map
+  │    ├─ Pause / Activate (PATCH /api/routes/:id)
+  │    ├─ Edit metadata / stops OR 2-click Delete confirmation
+  └─ Tab 2 — Publish / Edit Corridor:
+       ├─ Select preset Union or custom Union name, Mode (shuttle / brts / metro), Fare ₹, Headway
+       ├─ Click map to sequence Stops + Rename inline
+       ├─ Click [Snap to Roads (Valhalla)] (/api/plan/snap) to generate real street curve
+       └─ Publish / Save Changes to SQLite routes + stops + path_points
 ```

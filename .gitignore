@@ -15,4 +15,7 @@ dist-ssr
 *.sw?
 *.db-wal
 *.db-shm
+data/*.db
+data/*.db-*
+chalo.apk
 scratch/

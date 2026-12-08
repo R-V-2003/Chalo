@@ -1,19 +1,8 @@
-# Chalo Frontend Documentation
+# CHALO Frontend Documentation Index
 
-## Included
+- **[frontend-architecture.md](./frontend-architecture.md)** — Dual entry apps (Commuter SPA `/` + Standalone Admin Portal `/admin`), state management & screen inventory
+- **[ui-design-system.md](./ui-design-system.md)** — Brand palette, yellow-to-green gradient sheet tokens, typography, explicit SVG sizing rules & component patterns
+- **[user-flow.md](./user-flow.md)** — Step-by-step Passenger (`P01`–`P09`), Driver (`D01`–`D02`), and Admin Portal (`/admin`) interactive flows
+- **[frontend-master-prompt.md](./frontend-master-prompt.md)** — UI engineering standards & anti-pattern checklist
 
-- `frontend-architecture.md` — frontend architecture, state, realtime, performance and project structure
-- `ui-design-system.md` — prototype-derived visual language, colors, typography, cards, maps and components
-- `user-flow.md` — passenger app flow from splash to route discovery, live trip and review
-- `frontend-master-prompt.md` — complete prompt for an AI frontend engineer/agent
-
-## Reference
-
-Prototype repository:
-https://github.com/R-V-2003/Chalo
-
-The supplied prototype image is the visual reference. The AI agent should inspect the GitHub repository before replacing existing code.
-
-## Important
-
-The GitHub URL could not be reliably fetched in this environment, so the documentation does not claim specific implementation details from that repository. The master prompt explicitly instructs the coding AI to inspect it first.
+All frontend docs track live source code under `src/`, `index.html`, and `admin.html` per [../../AGENTS.md](../../AGENTS.md).

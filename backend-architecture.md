@@ -1,259 +1,40 @@
-# Chalo Backend Architecture
+# CHALO Backend Architecture
 
-## Purpose
+> **Active Prototype State (`v2`):** Lightweight modular Node.js + Express backend designed for low-latency corridor planning, ephemeral realtime telemetry, and simple production scaling via Docker + Valhalla.
 
-Chalo is a digital operating layer for Ahmedabad's informal shared fixed-route auto-rickshaw/shuttle ecosystem. The backend must support today's MVP while being structurally ready for reliability scoring, occupancy, demand prediction, smart pickup points, driver positioning, B2B mobility, advertising, multimodal transport and multi-city expansion.
+---
 
-## Architecture principles
-
-1. Start as a modular monolith, not premature microservices.
-2. PostgreSQL + PostGIS is the source of truth.
-3. Redis is ephemeral state/cache/queue support, never historical truth.
-4. GPS ingestion is separated from normal CRUD APIs.
-5. WebSockets provide live vehicle/trip updates.
-6. Long-running work uses background jobs.
-7. AI accesses typed backend tools, never the database directly.
-8. Important domain changes emit typed events and are auditable.
-9. Route history is versioned instead of overwritten.
-10. Location/PII data has explicit retention and access policies.
-11. APIs are versioned from day one.
-12. External vendors are hidden behind provider interfaces.
-13. Critical commands are idempotent.
-14. Future-ready does not mean deploying every future service now.
-
-## High-level topology
+## 1. Module Responsibilities (`server/`)
 
 ```text
-Passenger App ─┐
-Driver App ────┼── HTTPS/WSS ── Load Balancer ── Chalo API
-Admin Web ─────┘                              ├─ Identity
-                                               ├─ Mobility Network
-                                               ├─ Drivers/Vehicles
-                                               ├─ Trips/Fares
-                                               ├─ Location/ETA
-                                               ├─ Safety/Feedback
-                                               ├─ Demand/Intelligence
-                                               ├─ B2B
-                                               └─ Bhaya AI
-                                                     │
-                         ┌───────────────────────────┴─────────────┐
-                         │                                         │
-                  PostgreSQL + PostGIS                           Redis
-                         │                                         │
-                    Analytics/ETL                         Realtime + Jobs
+server/
+├── index.js                 # Express app setup, static dist/ serving (/ & /admin), HTTP + WS server bootstrap
+├── db.js                    # Route-only SQLite wrapper (better-sqlite3 -> node:sqlite fallback, WAL + busy_timeout)
+├── realtime.js              # Pure Node RFC 6455 WebSocket server managing RAM-only shuttle & wait rooms
+├── config/features.js       # Prototype flags (MULTIMODAL_TRANSIT: false, EPHEMERAL_REALTIME: true, BHAYA_AI: true)
+├── services/
+│   ├── placeResolver.js     # Resolves Ahmedabad landmarks + Nominatim geocode queries
+│   ├── streetRouter.js      # Valhalla (primary) -> OSRM (backup) -> straight fallback + 600-entry LRU cache
+│   └── routingEngine.js     # Stage-1 polyline projection + Stage-2 street enrichment + preference ranking
+└── routes/
+    ├── apiRoutes.js         # Route CRUD + /admin/verify + PATCH toggle + x-admin-key RBAC
+    ├── apiStops.js          # Read-only route stops endpoint
+    ├── apiPlan.js           # POST /api/plan (2-stage hybrid), POST /api/plan/snap, GET /api/places/search
+    └── apiChat.js           # POST /api/chat (Vyara AI powered by Groq + verified transit context)
 ```
 
-## Modules
+---
 
-### Identity
-users, profiles, roles, sessions, OTP, devices, permissions, notification preferences.
+## 2. Routing & Street-Snapping Guarantees
 
-Roles:
-- passenger
-- driver
-- operations_admin
-- support_agent
-- fleet_manager
-- institution_admin
-- advertiser
-- super_admin
+1. **Always Returns Valid Geometry:** Even if public Valhalla/OSRM rate-limits or times out (`3800ms`), `streetRouter.js` gracefully degrades from Valhalla → OSRM → Haversine straight segment without throwing `500`.
+2. **Coordinate Grid Quantization:** Cache keys quantize `(lat, lng)` to 4 decimal places (`~11m`), so switching between `Shuttle First`, `Cheapest ₹`, and `Fastest` returns cached Valhalla walk paths in `< 1ms`.
+3. **Strict Future Flag Isolation:** `db.getActiveTransitRoutes()` excludes `brts` and `metro` modes unless `FEATURES.MULTIMODAL_TRANSIT` is explicitly enabled.
 
-### Driver and vehicle
-drivers, driver documents, verification, vehicles, vehicle documents, assignments, status history.
+---
 
-### Mobility network
-cities, zones, routes, route_versions, route geometries, stops, route_stops, operating windows, fare rules.
+## 3. Vyara AI Grounding Architecture (`server/routes/apiChat.js`)
 
-### Location
-location sessions, raw vehicle/driver/trip location events, latest location state.
-
-Raw GPS events are append-only. Current location is cached in Redis.
-
-### Trips
-trip lifecycle, passenger association, state history, trip events, fare snapshot.
-
-State machine:
-
-```text
-REQUESTED → MATCHED → DRIVER_APPROACHING → ARRIVED → BOARDING
-→ IN_PROGRESS → COMPLETED
-```
-
-Terminal states: CANCELLED, FAILED, EXPIRED.
-
-### Reliability
-ETA predictions, actual arrival times, route reliability snapshots, stop reliability snapshots.
-
-Metrics:
-- average/P50/P90 wait
-- ETA error
-- on-time rate
-- frequency
-- cancellation/completion rate
-- complaint rate
-- GPS freshness
-
-### Occupancy
-occupancy events and snapshots. Every value includes source, confidence and timestamp.
-
-### Demand intelligence
-demand events, aggregates, zones, forecasts and driver-position recommendations.
-
-Capture successful AND unsuccessful demand:
-route search, destination search, unavailable route, pickup selection, request, abandonment, vehicle full, boarding.
-
-### Smart pickup
-candidate pickup points, review workflow, published pickup-point versions.
-
-AI/algorithms can propose. Operations must approve.
-
-### Safety and feedback
-trip sharing, SOS, incidents, incident events, structured feedback and feedback tags.
-
-### Bhaya
-conversation, messages, tool calls, usage logs.
-
-Bhaya tools:
-search_routes, nearby_stops, next_shuttles, get_eta, get_fare, plan_journey, trip_status, report_issue.
-
-### B2B
-organizations, members, organization routes, sponsorships and reports.
-
-### Advertising
-advertisers, campaigns, placements and campaign events.
-
-### Platform
-notifications, audit logs, feature flags.
-
-## Data rules
-
-Use UUID/ULID IDs, foreign keys, unique constraints, check constraints and deliberate indexes. All mutable tables have created_at/updated_at. Event/history tables are append-only where practical.
-
-Use PostGIS:
-- Point: stops, vehicles, GPS
-- LineString/MultiLineString: routes
-- Polygon: demand zones
-
-Spatial indexes should use GIST.
-
-Never mutate historical route geometry. Create a new route_version.
-
-## Realtime GPS flow
-
-```text
-Driver GPS
- → validate
- → persist event
- → update Redis latest-location
- → calculate/update ETA
- → broadcast WebSocket event
- → passenger map
-```
-
-Recommended active GPS interval: 3–5 seconds while moving, configurable after battery/network testing.
-
-Location freshness:
-- fresh: <15 sec
-- aging: 15–60 sec
-- stale: 1–3 min
-- unavailable: >3 min
-
-Do not show stale data as live.
-
-## ETA engine
-
-Initial deterministic model:
-route travel time + current speed + historical segment time + stop/dwell adjustment.
-
-Future features:
-traffic, time-of-day, weekday, weather, events, boarding dwell and ML.
-
-Every prediction must be stored with actual arrival so prediction error becomes training data.
-
-## Reliability engine
-
-Do not expose a public reliability score when sample size is too small. Store:
-score, sample size, on-time rate, wait distribution, ETA error and completion/cancellation metrics.
-
-## Event model
-
-Examples:
-
-```text
-USER_REGISTERED
-DRIVER_VERIFIED
-VEHICLE_VERIFIED
-ROUTE_PUBLISHED
-DRIVER_ONLINE
-DRIVER_OFFLINE
-LOCATION_RECEIVED
-TRIP_REQUESTED
-TRIP_STARTED
-TRIP_COMPLETED
-TRIP_CANCELLED
-STOP_ARRIVAL_RECORDED
-FARE_CALCULATED
-INCIDENT_REPORTED
-FEEDBACK_SUBMITTED
-DEMAND_EVENT_RECORDED
-```
-
-Use an internal event bus initially. Move to SQS/SNS/EventBridge/Kafka only when scale requires it.
-
-## Security
-
-- TLS
-- JWT + refresh-token strategy
-- OTP authentication
-- RBAC
-- admin MFA
-- validation
-- rate limiting
-- audit logs
-- encrypted secrets
-- least-privilege IAM
-- private document storage
-- signed URLs
-- location access controls
-- PII minimisation
-
-Never log OTPs, access tokens or private driver documents.
-
-## Repository
-
-```text
-chalo-backend/
-├── apps/
-│   ├── api/
-│   ├── realtime/
-│   ├── worker/
-│   └── admin/
-├── packages/
-│   ├── database/
-│   ├── contracts/
-│   ├── auth/
-│   ├── events/
-│   ├── maps/
-│   ├── ai/
-│   ├── notifications/
-│   └── observability/
-├── migrations/
-├── seeds/
-├── tests/
-├── infra/
-├── docs/
-└── .github/workflows/
-```
-
-## Deployment stages
-
-### Development
-One modular API + realtime + worker, RDS PostgreSQL/PostGIS, Redis.
-
-### Staging
-Production-like containers and managed services.
-
-### Production
-Horizontal API/realtime scaling, worker scaling, automated backups, monitoring and rollback.
-
-Extract services only when load/team boundaries justify it.
+- Uses Groq Chat Completions (`GROQ_MODEL || 'qwen/qwen3.8-27b'`).
+- Extracts origin/destination across direct text patterns, landmark matching, Nominatim geocode, or previous `history` turns (`getLastMentionedPlaces`) so follow-up questions (`"What about cheapest?"`) keep active trip context.
+- Feeds pre-verified `bestValue`, `cheapest`, `fastest` options and `maneuvers` directly in JSON context, strips `<think>...</think>` blocks and raw emojis, and falls back to `formatDeterministicReply` if offline or unconfigured.

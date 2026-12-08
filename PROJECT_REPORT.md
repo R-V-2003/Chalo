@@ -1,5 +1,7 @@
 # CHALO – Shared Auto-Rickshaw Ride-Hailing Platform
 
+> **Archival Notice (Academic Course Report):** For the live runnable v2 codebase documentation, see [README.md](./README.md), [AGENTS.md](./AGENTS.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), and [docs/API.md](./docs/API.md). The live implementation runs Vanilla ES Modules + Leaflet + Express + Route-Only SQLite + ephemeral `/ws` + Valhalla street routing + standalone `/admin` portal.
+
 ## A Real-Time Transit Solution for Ahmedabad
 
 ---

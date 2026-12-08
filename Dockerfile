@@ -1,28 +1,26 @@
-# Build Stage
-FROM node:20 AS build
-WORKDIR /app
-COPY package*.json ./
-RUN npm install
-COPY . .
-RUN npm run build
+# Production Container for CHALO Shuttle Prototype & Route Engine
+FROM node:22-slim
 
-# Production Stage
-FROM node:20-slim AS production
-# Install SQLite runtime dependencies (better-sqlite3 needs these)
-RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY package*.json ./
-# Install only production dependencies
-RUN npm install --omit=dev
-# Copy built frontend
-COPY --from=build /app/dist ./dist
-# Copy server files
-COPY server/ ./server/
-# Create directory for SQLite data
-RUN mkdir -p data
 
-EXPOSE 5000
+# Install dependencies without requiring C++ toolchain (server/db.js uses Node 22 built-in node:sqlite if native prebuild is absent)
+COPY package.json package-lock.json* ./
+RUN npm ci --ignore-scripts
+
+COPY index.html vite.config.js ./
+COPY src ./src
+COPY public ./public
+COPY server ./server
+
+# Build production SPA assets and prune dev dependencies
+RUN npm run build && npm prune --omit=dev --ignore-scripts && mkdir -p /app/data
+
 ENV NODE_ENV=production
-ENV PORT=5000
+ENV PORT=5050
+
+EXPOSE 5050
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "server/index.js"]

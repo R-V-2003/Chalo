@@ -1,10 +1,16 @@
-// Location Permission Screen — MANDATORY before using the app
-
+// P02 — Location Permission Screen (Blurred Live Map + Brand Card + Manual Area Quick-Pick)
 import { icons } from '../utils/icons.js';
-import { router } from '../utils/router.js';
 import { locationService } from '../services/location.js';
 import { navigateAfterLocation } from './splash.js';
 import { showToast } from '../utils/toast.js';
+
+const MANUAL_HUBS = [
+  { name: 'Gujarat Univ', lat: 23.0339, lng: 72.5467 },
+  { name: 'Navrangpura', lat: 23.0330, lng: 72.5560 },
+  { name: 'Paldi', lat: 23.0170, lng: 72.5650 },
+  { name: 'Thaltej', lat: 23.0520, lng: 72.5080 },
+  { name: 'Satellite Rd', lat: 23.0260, lng: 72.5140 },
+];
 
 export function createLocationScreen() {
   const screen = document.createElement('div');
@@ -15,89 +21,90 @@ export function createLocationScreen() {
     <div class="location-map-bg">
       <div id="location-bg-map" style="width:100%;height:100%;"></div>
     </div>
+
     <div class="location-card">
-      <div class="location-pin-icon">
+      <div class="location-pin-circle">
         ${icons.locationPinFilled}
       </div>
-      <h2>Enable your location</h2>
-      <p>CHALO needs your live location to find shuttles and routes near you.</p>
-      <button class="btn-primary" id="btn-use-location">Use my location</button>
-      <div id="location-error" style="display:none; color:#EA4335; font-size:0.85rem; font-weight:600; text-align:center; margin-top:12px; line-height:1.5;"></div>
-      <button class="btn-text" id="btn-retry-location" style="display:none; margin-top:8px; color:var(--green-dark); font-weight:700;">Try Again</button>
+      <h1 class="location-title">Enable your location</h1>
+      <p class="location-subtitle">Allow live location to measure walking distance to the closest shared shuttle stop near you.</p>
+
+      <div id="location-error" class="location-error-msg" style="display:none;"></div>
+
+      <button class="btn-cta-yellow" id="btn-use-location">Use my location</button>
+
+      <div class="manual-hub-toggle-wrap">
+        <button class="btn-link-dark" id="btn-skip-location">Or choose starting area in Ahmedabad</button>
+        <div class="manual-hub-pills" id="manual-hub-pills" style="display:none;">
+          ${MANUAL_HUBS.map((h, i) => `
+            <button class="manual-hub-chip" data-hub-idx="${i}">${h.name}</button>
+          `).join('')}
+        </div>
+      </div>
     </div>
   `;
 
-  // Initialize background map after render
   setTimeout(() => {
     const mapEl = screen.querySelector('#location-bg-map');
     if (mapEl && typeof L !== 'undefined') {
       const bgMap = L.map(mapEl, {
-        zoomControl: false,
-        attributionControl: false,
-        dragging: false,
-        scrollWheelZoom: false,
-        doubleClickZoom: false,
-        touchZoom: false,
+        zoomControl: false, attributionControl: false,
+        dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false,
       }).setView([23.0339, 72.5562], 14);
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-      }).addTo(bgMap);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(bgMap);
     }
-  }, 100);
+  }, 60);
 
-  // Event handlers
   setTimeout(() => {
     const btnUse = screen.querySelector('#btn-use-location');
-    const btnRetry = screen.querySelector('#btn-retry-location');
+    const btnSkip = screen.querySelector('#btn-skip-location');
+    const pillsBox = screen.querySelector('#manual-hub-pills');
     const errorEl = screen.querySelector('#location-error');
 
-    async function requestLocation() {
+    async function handleEnableLocation() {
       btnUse.textContent = 'Locating...';
-      btnUse.style.opacity = '0.7';
       btnUse.disabled = true;
       errorEl.style.display = 'none';
-      btnRetry.style.display = 'none';
 
       try {
-        const result = await locationService.requestPermission();
-
+        await locationService.requestPermission();
         if (locationService.hasPermission) {
-          // Location granted — proceed 
-          showToast('📍 Location enabled!');
-          btnUse.textContent = '✓ Location found!';
-          btnUse.style.background = '#34A853';
-          btnUse.style.color = 'white';
-
-          setTimeout(() => {
-            navigateAfterLocation();
-          }, 600);
+          showToast('Live GPS enabled');
+          btnUse.textContent = 'Location Found';
+          setTimeout(() => navigateAfterLocation(), 400);
         } else {
-          // Permission denied — show error, don't proceed
           btnUse.textContent = 'Use my location';
-          btnUse.style.opacity = '1';
           btnUse.disabled = false;
-          errorEl.textContent = '⚠️ Location access was denied. CHALO requires your location to work. Please allow location access and try again.';
+          errorEl.textContent = 'GPS permission denied. Pick a starting area below to continue.';
           errorEl.style.display = 'block';
-          btnRetry.style.display = 'inline-block';
+          pillsBox.style.display = 'flex';
         }
-      } catch (err) {
+      } catch {
         btnUse.textContent = 'Use my location';
-        btnUse.style.opacity = '1';
         btnUse.disabled = false;
-        errorEl.textContent = '⚠️ Could not get your location. Please check your device settings and try again.';
+        errorEl.textContent = 'GPS unavailable on this browser. Select your area below.';
         errorEl.style.display = 'block';
-        btnRetry.style.display = 'inline-block';
+        pillsBox.style.display = 'flex';
       }
     }
 
-    if (btnUse) {
-      btnUse.addEventListener('click', requestLocation);
-    }
+    btnUse?.addEventListener('click', handleEnableLocation);
 
-    if (btnRetry) {
-      btnRetry.addEventListener('click', requestLocation);
-    }
+    btnSkip?.addEventListener('click', () => {
+      pillsBox.style.display = pillsBox.style.display === 'none' ? 'flex' : 'none';
+    });
+
+    screen.querySelectorAll('.manual-hub-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const hub = MANUAL_HUBS[Number(chip.dataset.hubIdx)];
+        if (!hub) return;
+        locationService.lat = hub.lat;
+        locationService.lng = hub.lng;
+        locationService.hasPermission = true;
+        showToast(`Starting point set: ${hub.name}`);
+        navigateAfterLocation();
+      });
+    });
   }, 0);
 
   return screen;
