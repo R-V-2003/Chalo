@@ -18,7 +18,8 @@
 | **Realtime Layer** | Zero-dep RFC 6455 WebSocket (`/ws`) + `BroadcastChannel` | Ephemeral RAM telemetry rooms (`25s` driver TTL, `120s` wait TTL) |
 | **AI Assistant (`Vyara`)** | Groq Chat Completions (`qwen/qwen3.8-27b`) | Multi-turn route & fare assistant grounded in verified planner output |
 | **Testing** | Node Built-in Test Runner (`node --test tests/*.test.js`) | Unit + HTTP/WebSocket + Valhalla/OSRM integration suites |
-| **Containers & Production** | Docker + Docker Compose | Self-hosted `chalo-app` + `ghcr.io/gis-ops/docker-valhalla` (Gujarat `.osm.pbf`) |
+| **Containers & Cloud** | Docker + Render (`render.yaml`) + Compose | Cloud Render Web Service (`Dockerfile`, `/api/health`) or self-hosted `chalo-app` + `valhalla` |
+| **CI Verification** | GitHub Actions (`.github/workflows/ci.yml`) | Runs `npm ci --ignore-scripts`, `npm run build`, and `npm test` on Node.js 22 |
 | **Mobile Wrapper** | Capacitor (`@capacitor/android`) | Optional APK wrapper around `dist/` |
 
 ---

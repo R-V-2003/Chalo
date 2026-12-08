@@ -4,7 +4,22 @@ CHALO is pre-configured to run zero-per-request-fee turn-by-turn street/gali rou
 
 ---
 
-## Option A: 1-Command Self-Hosted Docker Launch (Recommended for Production)
+## Option A: 1-Click Cloud Deployment on Render (`render.yaml`, Zero AWS)
+
+CHALO ships with a production [`render.yaml`](./render.yaml) Blueprint targeting [`Dockerfile`](./Dockerfile) (Node.js 22 + Express + WebSocket `/ws` + Route-Only SQLite + `/api/health` health check, Singapore region):
+
+1. Open **https://dashboard.render.com/blueprints** and connect **`R-V-2003/Chalo`** (`main`), **or** run `render login` locally to deploy via the Render CLI.
+2. When prompted for environment variables:
+   - `ADMIN_KEY`: Strong passcode for unlocking `/admin`.
+   - `GROQ_API_KEY`: Optional Groq key for Vyara AI natural-language replies (deterministic fallback works without it).
+3. Render automatically injects `PORT` at runtime (`server/index.js` binds `process.env.PORT || 5000`), builds `index.html` + `admin.html`, exposes HTTPS + WSS (`/ws`), and serves both Commuter/Driver (`/`) and Union Admin (`/admin`).
+4. **Rebuild Mobile APK (`chalo.apk`) for Cloud:** Once your Render URL is live (e.g. `https://chalo-app.onrender.com`), build with `VITE_API_BASE_URL="https://chalo-app.onrender.com" npm run build && npx cap sync android` so installed APKs connect to the live server instead of `localhost`.
+
+*(Note: Render's `free` tier sleeps after 15 minutes of inactivity and uses an ephemeral filesystem — upgrade to a Render Disk mounted at `/app/data` or use Docker Compose on a VPS below for persistent SQLite storage across restarts.)*
+
+---
+
+## Option B: Self-Hosted Docker Production (VPS + Gujarat Valhalla)
 
 On a **4 GB–8 GB RAM VPS** (e.g. Mumbai KVM 2 / Hetzner CX23) with Docker installed:
 
@@ -22,25 +37,13 @@ On a **4 GB–8 GB RAM VPS** (e.g. Mumbai KVM 2 / Hetzner CX23) with Docker inst
 
 ---
 
-## Option B: Direct Node.js Deployment (Using Public OSM Valhalla During Beta)
+## Option C: Direct Node.js Deployment (Using Public OSM Valhalla During Beta)
 
 ```bash
 npm install
 npm run build
 NODE_ENV=production PORT=5050 ADMIN_KEY="your-secret" node server/index.js
 ```
-
----
-
-## Option C: AWS ECS Fargate CI/CD (`.github/workflows/aws-deploy.yml`)
-
-Pushes to `main` trigger `.github/workflows/aws-deploy.yml`, which builds `Dockerfile` (default `PORT=5000`, matching `task-definition.json`) and deploys to ECS Fargate (`ap-south-1`, cluster `chalo-cluster`, service `chalo-service`):
-
-1. Ensure active IAM credentials are set under **Repository Settings -> Secrets and variables -> Actions**:
-   - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (valid active IAM user/key for ECR push + ECS deploy; expired keys fail with `The security token included in the request is invalid`).
-   - `GROQ_API_KEY` (for Vyara AI `/api/chat`; workflow sets `GROQ_MODEL=qwen/qwen3.8-27b`, `STREET_ROUTING_ENABLED=true`, `VALHALLA_URL`, `OSRM_URL`).
-   - `ADMIN_KEY` (recommended; overrides the dev fallback on `/admin`).
-2. Note on **Mobile APK (`chalo.apk`)**: When packaging Android builds for a remote server, build with `VITE_API_BASE_URL="https://your-chalo-domain"` before `npx cap sync android` so `/api/*` and `/ws` resolve to the deployed backend instead of `localhost`.
 
 ---
 

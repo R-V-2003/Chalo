@@ -8,4 +8,9 @@ data/*.db-shm
 !.env.example
 scratch
 android
+chalo.apk
+tests
+docs
+*.md
+.github
 .git

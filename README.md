@@ -40,7 +40,7 @@ CHALO digitizes informal shared fixed-route shuttles / auto-rickshaws. Commuters
 | **Database (Zero PII)** | SQLite (`data/chalo.db` via `better-sqlite3` / `node:sqlite`) | Stores **only** `routes`, `stops`, and `path_points`. Starts empty on `main` (`0` rows until `/admin` publishes) |
 | **Realtime Telemetry** | Native RFC 6455 WebSocket (`/ws` in `server/realtime.js`) | Ephemeral RAM rooms (`25s` shuttle TTL, `120s` wait TTL) + same-origin `BroadcastChannel` |
 | **AI Assistant (`Vyara`)** | Groq LLM (`qwen/qwen3.8-27b`) via `POST /api/chat` | Grounded in live route options with deterministic offline fallback |
-| **Deployment Ready** | `Dockerfile` + `docker-compose.yml` | Self-hosted `chalo-app` + Gujarat OpenStreetMap `valhalla` container (zero per-call fees) |
+| **Deployment & CI Ready** | `render.yaml` + `Dockerfile` + `docker-compose.yml` + `ci.yml` | 1-click Render Cloud Blueprint (`Docker`), or self-hosted `chalo-app` + Gujarat `valhalla`, plus Node 22 CI tests |
 
 ---
 
@@ -105,13 +105,15 @@ npm install && npm run build
 
 ---
 
-## Self-Hosted Docker Production (With Gujarat Valhalla)
+## Cloud & Self-Hosted Deployment (Zero AWS)
 
+- **Render Cloud (`render.yaml` — Recommended):** Connect `R-V-2003/Chalo` on **https://dashboard.render.com/blueprints** (or run `render login` via CLI) — deploys the [`Dockerfile`](./Dockerfile) Node 22 + Express + WebSocket `/ws` service with `/api/health`.
+- **Self-Hosted Docker Compose (With Gujarat Valhalla):**
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
-See [DEPLOYMENT.md](./DEPLOYMENT.md) for VPS setup, `ADMIN_KEY` rotation, self-hosted Gujarat OSM `valhalla` tiles, and HTTPS/WebSocket proxy config.
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for Render Blueprint vars, VPS setup, `ADMIN_KEY` rotation, APK `VITE_API_BASE_URL` rebuilds, and HTTPS/WebSocket proxy config.
 
 ---
 

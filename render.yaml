@@ -1,0 +1,27 @@
+# Render Blueprint for CHALO (Docker Node 22 + Express + WebSocket /ws + Route-Only SQLite)
+services:
+  - type: web
+    name: chalo-app
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STREET_ROUTING_ENABLED
+        value: "true"
+      - key: VALHALLA_URL
+        value: https://valhalla1.openstreetmap.de
+      - key: OSRM_URL
+        value: https://router.project-osrm.org
+      - key: STREET_ROUTING_TIMEOUT_MS
+        value: "3800"
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_KEY
+        sync: false

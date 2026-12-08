@@ -52,6 +52,8 @@ chalo/
 │   ├── services/                # localProfile.js, location.js, realtime.js
 │   └── utils/                   # icons.js, router.js, storage.js, toast.js
 ├── tests/                       # Node native test runner suites (routingEngine, serverRealtime, streetRouter)
-├── Dockerfile & docker-compose.yml  # Self-hosted Node + Gujarat Valhalla container stack
+├── Dockerfile & render.yaml       # Render Cloud Docker deploy & self-hosted container config
+├── docker-compose.yml             # Self-hosted Node + Gujarat Valhalla container stack
+├── .github/workflows/ci.yml       # Node 22 build & integration test CI workflow
 └── AGENTS.md                    # Mandatory documentation sync & quality rules
 ```
