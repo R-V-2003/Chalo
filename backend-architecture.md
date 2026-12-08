@@ -9,15 +9,15 @@
 ```text
 server/
 ├── index.js                 # Express app setup, static dist/ serving (/ & /admin), HTTP + WS server bootstrap
-├── db.js                    # Route-only SQLite wrapper (better-sqlite3 -> node:sqlite fallback, WAL + busy_timeout)
-├── realtime.js              # Pure Node RFC 6455 WebSocket server managing RAM-only shuttle & wait rooms
-├── config/features.js       # Prototype flags (MULTIMODAL_TRANSIT: false, EPHEMERAL_REALTIME: true, BHAYA_AI: true)
+├── db.js                    # Route-only SQLite wrapper (starts empty on main; better-sqlite3 -> node:sqlite fallback)
+├── realtime.js              # Pure Node RFC 6455 WebSocket server + getSnapshot() telemetry API
+├── config/features.js       # Prototype flags (APP_EDITION: 'live', MULTIMODAL_TRANSIT: false, EPHEMERAL_REALTIME: true, BHAYA_AI: true)
 ├── services/
 │   ├── placeResolver.js     # Resolves Ahmedabad landmarks + Nominatim geocode queries
 │   ├── streetRouter.js      # Valhalla (primary) -> OSRM (backup) -> straight fallback + 600-entry LRU cache
 │   └── routingEngine.js     # Stage-1 polyline projection + Stage-2 street enrichment + preference ranking
 └── routes/
-    ├── apiRoutes.js         # Route CRUD + /admin/verify + PATCH toggle + x-admin-key RBAC
+    ├── apiRoutes.js         # Route CRUD + /admin/verify + /admin/telemetry + PATCH toggle + x-admin-key RBAC
     ├── apiStops.js          # Read-only route stops endpoint
     ├── apiPlan.js           # POST /api/plan (2-stage hybrid), POST /api/plan/snap, GET /api/places/search
     └── apiChat.js           # POST /api/chat (Vyara AI powered by Groq + verified transit context)
@@ -37,4 +37,5 @@ server/
 
 - Uses Groq Chat Completions (`GROQ_MODEL || 'qwen/qwen3.8-27b'`).
 - Extracts origin/destination across direct text patterns, landmark matching, Nominatim geocode, or previous `history` turns (`getLastMentionedPlaces`) so follow-up questions (`"What about cheapest?"`) keep active trip context.
+- Checks live SQLite corridors first; returns a direct `/admin` publish guidance message immediately if zero corridors exist (`nearbyCorridors.length === 0`).
 - Feeds pre-verified `bestValue`, `cheapest`, `fastest` options and `maneuvers` directly in JSON context, strips `<think>...</think>` blocks and raw emojis, and falls back to `formatDeterministicReply` if offline or unconfigured.

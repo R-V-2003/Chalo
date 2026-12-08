@@ -40,7 +40,6 @@ export function createShuttleDashboardScreen() {
   let waitMarkers = [];
   let guideLayers = [];
   let broadcastTimer = null;
-  let simStepTimer = null;
   let unsubWaits = null;
   let selectedRouteId = prof.activeRouteId;
   let activeSearch = '';
@@ -49,7 +48,6 @@ export function createShuttleDashboardScreen() {
 
   function cleanupDriverSession() {
     if (broadcastTimer) { clearInterval(broadcastTimer); broadcastTimer = null; }
-    if (simStepTimer) { clearInterval(simStepTimer); simStepTimer = null; }
     if (unsubWaits) { unsubWaits(); unsubWaits = null; }
     routeLayers = [];
     waitMarkers = [];
@@ -93,7 +91,7 @@ export function createShuttleDashboardScreen() {
             <div class="d01-prof-meta">
               <div class="sdc-name">${curProf.name}</div>
               <div class="d01-plate-row">
-                <input type="text" id="d01-plate-input" class="d01-plate-input" value="${curProf.vehicleNumber || 'GJ 01 BX 1234'}" maxlength="16" aria-label="Auto registration plate" />
+                <input type="text" id="d01-plate-input" class="d01-plate-input" value="${curProf.vehicleNumber || ''}" placeholder="Enter plate (e.g. GJ 01 AB 4321)" maxlength="16" aria-label="Auto registration plate" />
                 <button class="d01-plate-save" id="d01-plate-save">Save Plate</button>
               </div>
             </div>
@@ -117,7 +115,15 @@ export function createShuttleDashboardScreen() {
 
           <div class="sub-label">SELECT ACTIVE SHUTTLE CORRIDOR (${filtered.length})</div>
           <div class="d01-routes-list" id="d01-routes-list">
-            ${filtered.length === 0 ? `
+            ${allRoutes.length === 0 ? `
+              <div class="empty-plan-card">
+                <strong>No active corridors published yet.</strong><br/>
+                Ask your union lead or admin to publish a route in the <strong>Admin Ops Portal (/admin)</strong> before starting a shift.
+                <div style="margin-top:10px;">
+                  <button class="btn-chip-back" id="d01-refresh-routes" type="button">Refresh Corridors</button>
+                </div>
+              </div>
+            ` : filtered.length === 0 ? `
               <div class="empty-plan-card">No matching corridor found. Clear search filter to view all routes.</div>
             ` : filtered.map(r => {
               const stopsPreview = (r.stops || []).map(s => s.name).slice(0, 4).join(' → ');
@@ -176,9 +182,29 @@ export function createShuttleDashboardScreen() {
       });
     });
 
+    root.querySelector('#d01-refresh-routes')?.addEventListener('click', async () => {
+      try {
+        allRoutes = await api.getRoutes();
+        renderCorridorPicker();
+        showToast(allRoutes.length > 0 ? `Loaded ${allRoutes.length} corridor(s)` : 'Still waiting for admin to publish corridors');
+      } catch (err) {
+        showToast(`Could not refresh: ${err.message}`);
+      }
+    });
+
     root.querySelector('#btn-go-online')?.addEventListener('click', () => {
       const chosen = allRoutes.find(r => r.id === Number(selectedRouteId)) || allRoutes[0];
       if (!chosen) return;
+      const plateInput = root.querySelector('#d01-plate-input');
+      const typedPlate = (plateInput?.value || '').trim().toUpperCase();
+      if (!typedPlate) {
+        showToast('Enter your auto registration plate before going online');
+        plateInput?.focus();
+        return;
+      }
+      if (typedPlate !== (localProfile.get().vehicleNumber || '').toUpperCase()) {
+        localProfile.save({ vehicleNumber: typedPlate });
+      }
       localProfile.setActiveRouteId(chosen.id);
       renderOnlineMap(chosen);
       showToast(`ONLINE on ${chosen.name}`);
@@ -215,7 +241,7 @@ export function createShuttleDashboardScreen() {
               </div>
               <div class="d02-ns-right">
                 <span class="pill-yellow">₹${route.fare}</span>
-                <button class="btn-sim-gps" id="btn-sim-move">${icons.play} <span>Drive Sim</span></button>
+                <span class="badge-green-soft">Live GPS Active</span>
               </div>
             </div>
 
@@ -232,7 +258,7 @@ export function createShuttleDashboardScreen() {
 
             <div class="d02-sheet-hdr">
               <h2 id="wait-count-title">Waiting Commuters (0)</h2>
-              <span class="badge-green-soft">${curProf.vehicleNumber || 'GJ 01 BX 1234'}</span>
+              <span class="badge-green-soft">${curProf.vehicleNumber || 'Live Shuttle'}</span>
             </div>
 
             <div class="wait-requests-list" id="wait-requests-list"></div>
@@ -371,36 +397,15 @@ export function createShuttleDashboardScreen() {
       });
 
       locationService.onUpdate(p => {
-        if (!simStepTimer && driverMap && driverMarker) {
+        if (driverMap && driverMarker) {
           driverPos = { lat: p.lat, lng: p.lng };
           driverMarker.setLatLng([driverPos.lat, driverPos.lng]);
-          updateNextStopLabel();
+          sendGpsBeat();
         }
       });
 
       root.querySelector('#d02-recenter')?.addEventListener('click', () => {
         driverMap.flyTo([driverPos.lat, driverPos.lng], 14.5, { duration: 0.7 });
-      });
-
-      let pathIdx = 0;
-      const simBtn = root.querySelector('#btn-sim-move');
-      simBtn?.addEventListener('click', () => {
-        if (simStepTimer) {
-          clearInterval(simStepTimer);
-          simStepTimer = null;
-          simBtn.innerHTML = `${icons.play} <span>Drive Sim</span>`;
-          return;
-        }
-        simBtn.innerHTML = `${icons.pause} <span>Pause</span>`;
-        simStepTimer = setInterval(() => {
-          if (!route.path || route.path.length === 0) return;
-          pathIdx = (pathIdx + 3) % route.path.length;
-          const pt = route.path[pathIdx];
-          driverPos = { lat: pt[0], lng: pt[1] };
-          if (driverMarker) driverMarker.setLatLng([driverPos.lat, driverPos.lng]);
-          sendGpsBeat();
-          renderWaits();
-        }, 1800);
       });
 
       function renderWaits() {

@@ -35,7 +35,7 @@ All styling in `src/style.css` (Commuter App) and `src/admin/admin.css` (Standal
 - **Passenger & Driver Bottom Sheet:** `--gradient-sheet` vertical fade (`#E8F520` top → `#76B900` bottom) with centered `#E8F520` collapse/expand tab (`84px x 28px`, expanded `48px` hit target + touch swipe down/up) housing dynamic `chevronDown` / `chevronUp`.
 - **Explore Corridor Card (`.route-card-compact`):** Horizontal split layout (`flex-direction: row`) pairing left metadata (`₹` fare pill, title, walk time + nearest boarding stop, live shuttle count) with a compact `82px x 58px` inline route mini-map (`.rc-minimap-compact`) and `16px` right chevron so 3 corridors + quick-hub pills fit above the fold.
 - **Trip Detail Card (`P07`):** `--cream` fill with `1.5px solid --gold` border.
-- **Standalone Admin Portal (`/admin`):** Light high-contrast workspace (`#F4F5F0` canvas, `#FFFFFF` cards, `--green` / `--yellow` brand actions).
+- **Standalone Admin Portal (`/admin`):** Light high-contrast workspace (`#F4F5F0` canvas, `#FFFFFF` cards, `--green` / `--yellow` brand actions), corridor color swatch selector (`ROUTE_COLORS`), toolbar area geocoder, and live fleet telemetry dots on the Ops map.
 
 ---
 

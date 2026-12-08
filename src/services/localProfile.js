@@ -18,7 +18,7 @@ export const localProfile = {
       name: 'Commuter',
       role: 'passenger', // 'passenger' | 'shuttle'
       city: 'Ahmedabad, Gujarat',
-      vehicleNumber: 'GJ 01 BX 1234',
+      vehicleNumber: '',
       seatsFree: 3,
       activeRouteId: null,
       setupDone: false,

@@ -4,7 +4,10 @@ CHALO is a shuttle-first shared mobility prototype for **Ahmedabad, India**. It 
 
 ---
 
-## Core Design Principles (v2 Live State)
+## Core Design Principles (v2 Live Edition — `main` vs `demo`)
+
+- **`main` Branch (Clean Real-Data Edition):** SQLite initializes completely empty (`0` corridors) and zero simulated shuttles or placeholder driver plates exist in the bundle. Operators add real routes at `/admin`, real drivers broadcast live GPS + seats, and commuters share real wait pins.
+- **`demo` Branch (Showcase Edition):** Pre-seeded with 4 Ahmedabad corridors, animated demo shuttles, and the Driver `Drive Sim` toggle for zero-setup walkthroughs.
 
 1. **Shuttle-First Prototype (`MULTIMODAL_TRANSIT: false`):**
    - Active routes operate strictly as fixed-corridor shared shuttles (`mode = 'shuttle'`).

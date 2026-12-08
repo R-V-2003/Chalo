@@ -14,13 +14,8 @@ export function createTripScreen(params = {}) {
     return null;
   }
 
-  const shuttle = params.shuttle || {
-    name: 'Rameshbhai Patel',
-    vehicleNumber: 'GJ 01 BX 1234',
-    etaMin: 3,
-    rating: 4.8,
-    totalRides: 124,
-  };
+  const shuttle = params.shuttle || null;
+  const isCorridorWait = !shuttle;
 
   const screen = document.createElement('div');
   screen.className = 'screen trip-screen-v2';
@@ -55,22 +50,25 @@ export function createTripScreen(params = {}) {
 
       const card = screen.querySelector('#trip-cream-card');
       const localReviews = localProfile.getReviews(route.id);
-      const starRating = Math.round(shuttle.rating || 4.8);
+      const starRating = shuttle?.rating ? Math.round(shuttle.rating) : 5;
+      const liveMetaText = isCorridorWait
+        ? 'Broadcasts live pickup pin to incoming corridor drivers'
+        : `${shuttle.vehicleNumber || 'Live Shuttle'} • ${shuttle.seatsFree === 0 ? 'Shuttle Full' : `${shuttle.seatsFree ?? 3} seats open`} • ~${shuttle.etaMin || 2} min away`;
 
       card.innerHTML = `
         <div class="trip-avatar-ring">
-          ${icons.driverPhoto}
+          ${isCorridorWait ? icons.shuttleMini : icons.driverPhoto}
         </div>
 
-        <h3 class="trip-driver-title">${shuttle.name}</h3>
-        <div class="trip-plate-sub">${shuttle.vehicleNumber || 'GJ 01 BX 1234'}  •  Shared Shuttle</div>
+        <h3 class="trip-driver-title">${isCorridorWait ? 'Incoming Corridor Shuttles' : shuttle.name}</h3>
+        <div class="trip-plate-sub">${liveMetaText}</div>
         <div class="trip-corridor-green">${route.name}</div>
 
         <div class="trip-stars-row" id="star-rating">
           ${[1, 2, 3, 4, 5].map(i => `
             <span class="star ${i <= starRating ? 'filled' : 'empty'}" data-rating="${i}">${icons.star}</span>
           `).join('')}
-          <span class="rating-score-label">${shuttle.rating || 4.8} (${(shuttle.totalRides || 124) + localReviews.length})</span>
+          <span class="rating-score-label">${localReviews.length > 0 ? `${localReviews.length} local review(s)` : 'Rate this corridor'}</span>
         </div>
 
         <div class="trip-metrics-row">
@@ -94,8 +92,8 @@ export function createTripScreen(params = {}) {
           <div class="tb-line">● <strong>Alight:</strong> ${lastStop}</div>
         </div>
 
-        <button class="btn-cta-green" id="btn-request-wait">REQUEST TO WAIT</button>
-        <p class="trip-p2p-caption">Shares your live GPS pin directly with the driver • Zero server DB</p>
+        <button class="btn-cta-green" id="btn-request-wait">${isCorridorWait ? 'BROADCAST WAIT PIN' : 'REQUEST TO WAIT'}</button>
+        <p class="trip-p2p-caption">${isCorridorWait ? 'Any live driver who comes online on this corridor sees your pickup pin directly • Zero server DB' : 'Shares your live GPS pin directly with the driver • Zero server DB'}</p>
 
         <button class="btn-write-review" id="btn-write-review">Write a review</button>
         <div class="review-form" id="review-form" style="display:none;">
@@ -137,7 +135,9 @@ export function createTripScreen(params = {}) {
           lng: pos.lng,
           pickupStop: firstStop,
         });
-        showToast(`Live wait pin sent directly to ${shuttle.name}!`);
+        showToast(isCorridorWait
+          ? `Live wait pin broadcast on ${route.name}!`
+          : `Live wait pin sent directly to ${shuttle.name}!`);
         router.navigate('tracking', { route, driver: shuttle, waitRequest: req });
       });
     } catch (err) {

@@ -137,9 +137,9 @@ function buildPanel() {
     </div>
 
     <div class="chat-quick-row">
-      <button class="chat-quick-chip" data-q="From Navrangpura to Thaltej">Navrangpura → Thaltej</button>
-      <button class="chat-quick-chip" data-q="Cheapest route from Akbarnagar to Satellite Road">Cheapest to Satellite</button>
-      <button class="chat-quick-chip" data-q="Which shuttle routes are closest to me?">Routes near me</button>
+      <button class="chat-quick-chip" data-q="Which shuttle corridors are closest to me?">Routes near me</button>
+      <button class="chat-quick-chip" data-q="Show me the cheapest shuttle options near me">Cheapest options</button>
+      <button class="chat-quick-chip" data-q="Fastest shuttle route from my location right now">Fastest shuttle</button>
     </div>
 
     <div class="chat-composer">

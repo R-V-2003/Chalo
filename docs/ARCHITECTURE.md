@@ -18,9 +18,9 @@ Union Ops Portal (/admin — Web) ┘     ├─ /api/routes, /api/stops  ──
 ### Key Boundaries
 1. **Strict App Separation:** `index.html` (`src/main.js`) serves Passenger & Driver workflows only. `admin.html` (`src/admin/adminApp.js`) serves the standalone desktop Operations & Union Portal at `/admin`.
 2. **Stateless Privacy Split:**
-   - Central DB holds **no personal accounts, phones, passwords, or GPS logs**.
+   - Central DB (`data/chalo.db`) starts empty (`0` rows on `main`) and holds **no personal accounts, phones, passwords, or GPS logs**.
    - Device identity (`peerId`, display name, role, auto plate, `seatsFree`) stays in `localStorage`.
-   - Active driver locations & commuter wait pins flow only through RAM inside `server/realtime.js` and auto-expire via short TTLs.
+   - Active driver locations & commuter wait pins flow only through RAM inside `server/realtime.js` and auto-expire via short TTLs; `/admin` reads `getSnapshot()` live via `/api/routes/admin/telemetry`.
 3. **Resilient Storage & Routing:**
    - `server/db.js` opens `better-sqlite3` and falls back to Node 22 built-in `node:sqlite` if native bindings differ across machines (`busy_timeout = 5000`, `journal_mode = WAL`).
    - `server/services/streetRouter.js` uses **Valhalla → OSRM → Offline Straight Fallback** with an in-memory 600-entry LRU cache (`15m` TTL).
@@ -49,10 +49,10 @@ Origin + Destination + Preference (best | cheapest | fastest)
 
 ## 3. Feature Flags (`server/config/features.js` & `src/config/features.js`)
 
-| Flag | Current Default | Purpose |
+| Flag | Current Default (`main`) | Purpose |
 | :--- | :--- | :--- |
+| `APP_EDITION` | `'live'` | Identifies clean real-data build with zero dummy corridors or simulated shuttles (`demo` branch adds `DEMO_SIMULATED_SHUTTLES: true`) |
 | `MULTIMODAL_TRANSIT` | `false` | Enables `brts` & `metro` corridors + 3-leg multimodal routing when `true` |
 | `PERSIST_USER_ACCOUNTS` | `false` | Keeps user/driver accounts strictly local to client `localStorage` |
 | `EPHEMERAL_REALTIME` | `true` | Enables RAM-only WebSocket rooms without DB persistence |
 | `BHAYA_AI` | `true` | Mounts the **Vyara** conversational shuttle widget cleanly on Passenger map screens |
-| `DEMO_SIMULATED_SHUTTLES` | `true` | Shows animated corridor shuttles when no physical driver P2P peer is online |

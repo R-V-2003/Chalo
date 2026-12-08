@@ -43,7 +43,7 @@ Engine: `better-sqlite3` with seamless Node 22 built-in `node:sqlite` fallback (
 | `lat`, `lng` | `REAL` | `NOT NULL` | Road-snapped polyline vertex |
 | `sort_order` | `INTEGER` | `NOT NULL DEFAULT 0` | Vertex sequence index |
 
-> **Dropped Legacy Tables:** `users`, `drivers`, `driver_locations`, `wait_requests`, `trips`, `reviews` are automatically removed on startup if carried over from pre-v2 prototypes (`dropLegacyPiiTables()`).
+> **Dropped Legacy Tables & Clean `main` Initialization:** `users`, `drivers`, `driver_locations`, `wait_requests`, `trips`, `reviews` are automatically removed on startup if carried over from pre-v2 prototypes (`dropLegacyTables()`). On the **`main` branch (Live Edition)**, SQLite initializes completely empty (`0` rows) so corridors appear strictly after publishing via `/admin`. On the **`demo` branch**, `seedIfEmpty()` populates 4 sample Ahmedabad corridors on an empty DB.
 
 ---
 
@@ -51,7 +51,7 @@ Engine: `better-sqlite3` with seamless Node 22 built-in `node:sqlite` fallback (
 
 All personal identity and app state remain strictly on the user's device:
 - `chalo_local_profile`:
-  - `peerId` (`"peer-<random>"`), `name`, `role` (`"passenger"` | `"shuttle"`), `city`, `vehicleNumber`, `seatsFree` (`0..3`), `activeRouteId`, `setupDone`, `favorites`
+  - `peerId` (`"peer-<random>"`), `name` (default `'Commuter'`), `role` (`"passenger"` | `"shuttle"`), `city`, `vehicleNumber` (default `''` on `main`), `seatsFree` (`0..3`), `activeRouteId`, `setupDone`, `favorites`
 - `chalo_local_reviews`: Locally authored corridor ratings/feedback grouped by `routeId`
 - `sessionStorage['chalo_union_admin_key']`: Admin console session passcode (never stored on public user app)
 

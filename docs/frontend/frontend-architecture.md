@@ -21,12 +21,12 @@ CHALO ships two distinct browser bundles via Vite multi-page configuration (`vit
 | :--- | :--- | :--- |
 | **P01** | `src/screens/splash.js` | Brand hero, checks `navigator.permissions.query({ name: 'geolocation' })` to skip redundant GPS prompt |
 | **P02** | `src/screens/location.js` | Blurred Leaflet underlay + white brand card + yellow pin icon + 5 Ahmedabad quick-pick fallback hubs |
-| **P03** | `src/screens/auth.js` | Zero-DB Local Profile setup (Name, City, Passenger vs Driver mode selector, optional plate) |
-| **P04–P06** | `src/screens/map.js` | Explore map (`Transit Quick-Hop` sheet with 1-tap Ahmedabad hub chips, compact horizontal corridor cards with walk min + nearest board stop + `82x58` mini-maps, swipeable `48px` handle), 3-filter Breakdown (`Shuttle First`, `Cheapest ₹`, `Fastest`), **Valhalla Turn-by-Turn Street Guide** + click-to-fly turn corners, live shuttle cards with seat availability |
-| **P07** | `src/screens/trip.js` | Cream/Gold card, fare/time/walk summary, `REQUEST TO WAIT`, local reviews |
-| **P08** | `src/screens/tracking.js` | Live shuttle ETA tracking, Driver acknowledgment updates, `I've Boarded` / `Cancel` |
+| **P03** | `src/screens/auth.js` | Zero-DB Local Profile setup (Name, City, Passenger vs Driver mode selector, required auto plate in Driver mode) |
+| **P04–P06** | `src/screens/map.js` | Explore map (`0`-corridors empty state + Refresh, dynamic stop quick-hub chips, compact horizontal corridor cards with walk min + nearest board stop + `82x58` mini-maps, swipeable `48px` handle), 3-filter Breakdown (`Shuttle First`, `Cheapest ₹`, `Fastest`), **Valhalla Turn-by-Turn Street Guide** + click-to-fly turn corners, live peer shuttle cards with open seats + `"Broadcast Wait Pin"` fallback when `0` drivers online |
+| **P07** | `src/screens/trip.js` | Cream/Gold card, fare/time/walk summary, `REQUEST TO WAIT` (live shuttle) or `BROADCAST WAIT PIN` (corridor wait for incoming drivers), local reviews |
+| **P08** | `src/screens/tracking.js` | Live shuttle ETA tracking & `"Waiting for a live driver..."` corridor wait state with `/ws` heartbeat, Driver ack updates, `I've Boarded` / `Cancel` |
 | **P09** | `src/components/chatWidget.js` | **Vyara AI** floating portrait avatar (`/icons/dp.jpg` + `Vyara` pill) + multi-turn chat sheet. Visible ONLY on passenger explore/map screens (`map`, `set-route`, `faqs`) |
-| **D01–D02** | `src/screens/shuttleDashboard.js` | **D01:** Inline auto-plate editor, corridor search & Union filter chips, stop preview, sticky `GO ONLINE` bar. **D02:** Numbered corridor stops map, Next-Stop tracker, **Open Seats (`3/2/1/Full`)** broadcast pills, interactive **Waiting Commuters** list with Valhalla `Guide` path & `Picked Up` pin clearance |
+| **D01–D02** | `src/screens/shuttleDashboard.js` | **D01:** Auto-plate validation, corridor search & Union filter chips, empty-DB Refresh notice, stop preview, sticky `GO ONLINE` bar. **D02:** Numbered corridor stops map, Next-Stop tracker, real GPS live streaming (`Live GPS Active`), **Open Seats (`3/2/1/Full`)** broadcast pills, interactive **Waiting Commuters** list with Valhalla `Guide` path & `Picked Up` pin clearance |
 | **D03** | `src/components/drawer.js` | Side navigation drawer (`max 312px`), `18px` chevrons, Passenger ↔ Driver mode switch, no admin links |
 | **Sec** | `src/screens/secondary.js` | Local Profile, Active Corridors (`set-route`), Settings, Support, FAQs |
 | **Admin** | `src/admin/adminApp.js` | Standalone Desktop Portal (`/admin`) |
@@ -35,7 +35,7 @@ CHALO ships two distinct browser bundles via Vite multi-page configuration (`vit
 
 ## 3. Core Services (`src/`)
 
-- `src/api.js`: Typed wrapper over `/api/*` endpoints (includes `verifyAdmin`, `getAdminRoutes`, `updateRoute`, `snapRoadPath`).
+- `src/api.js`: Typed wrapper over `/api/*` endpoints (includes `verifyAdmin`, `getAdminTelemetry`, `getAdminRoutes`, `updateRoute`, `snapRoadPath`).
 - `src/services/localProfile.js`: Persists device profile & seat count (`seatsFree`) cleanly in `localStorage`.
 - `src/services/location.js`: Browser GPS watcher with Ahmedabad center fallback.
 - `src/services/realtime.js`: Dual `/ws` + `BroadcastChannel` realtime client handling `shuttles:update`, `wait:update`, `driver:ackWait`.

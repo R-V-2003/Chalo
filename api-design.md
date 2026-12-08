@@ -7,7 +7,7 @@
 - **HTTP REST Base:** `/api` (`GET /api/health`, `/api/routes`, `/api/stops/:routeId`, `/api/plan`, `/api/plan/snap`, `/api/places/search`, `/api/chat`)
 - **WebSocket:** `/ws` (RFC 6455 Upgrade)
 - **Public Read Access:** Commuter & Driver apps read corridors, compute routes, ask Vyara, and relay telemetry with **zero authentication tokens** (device-local identity only).
-- **Protected Union Admin Access:** `GET /api/routes/admin/verify`, `POST /api/routes`, `PATCH /api/routes/:id`, `DELETE /api/routes/:id` require header `x-admin-key: <ADMIN_KEY>` (`403` when missing/invalid).
+- **Protected Union Admin Access:** `GET /api/routes/admin/verify`, `GET /api/routes/admin/telemetry`, `POST /api/routes`, `PATCH /api/routes/:id`, `DELETE /api/routes/:id` require header `x-admin-key: <ADMIN_KEY>` (`403` when missing/invalid).
 
 ---
 

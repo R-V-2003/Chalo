@@ -11,9 +11,37 @@ test('Database contains strictly route/stop/path_points tables with zero PII tab
   assert.deepEqual(tables, ['path_points', 'routes', 'stops']);
 });
 
-test('Direct shuttle projection finds minimal walk to corridor and reverse travel works', () => {
-  const routes = db.getActiveTransitRoutes();
-  assert.ok(routes.length >= 4);
+test('Direct shuttle projection finds minimal walk, reverse travel works, and empty corridor list degrades gracefully', () => {
+  const emptyPlan = planJourney({
+    origin: { name: 'Origin', lat: 23.0355, lng: 72.5465 },
+    destination: { name: 'Dest', lat: 23.0518, lng: 72.5082 },
+    routes: [],
+    preference: 'best',
+  });
+  assert.deepEqual(emptyPlan.options, []);
+
+  const routes = [
+    {
+      id: 1,
+      name: 'University to Thaltej Test Corridor',
+      mode: 'shuttle',
+      fare: 10,
+      distance: 5.2,
+      frequency_min: 6,
+      speed_kmh: 24,
+      color: '#22A147',
+      stops: [
+        { name: 'University Gate', lat: 23.0355, lng: 72.5465 },
+        { name: 'Gurukul Rd', lat: 23.0430, lng: 72.5290 },
+        { name: 'Thaltej', lat: 23.0520, lng: 72.5080 },
+      ],
+      path: [
+        [23.0355, 72.5465],
+        [23.0430, 72.5290],
+        [23.0520, 72.5080],
+      ],
+    },
+  ];
 
   const forward = planJourney({
     origin: { name: 'GU Gate', lat: 23.0355, lng: 72.5465 },
@@ -25,7 +53,7 @@ test('Direct shuttle projection finds minimal walk to corridor and reverse trave
   assert.ok(forward.options.length > 0);
   const top = forward.options[0];
   assert.equal(top.kind, 'direct_shuttle');
-  assert.match(top.title, /Gujarat University to Thaltej/);
+  assert.match(top.title, /University to Thaltej Test Corridor/);
   assert.ok(top.totalWalkMeters < 400, `Expected <400m total walk, got ${top.totalWalkMeters}`);
   assert.ok(top.steps.some(s => s.type === 'ride'));
 
@@ -41,7 +69,46 @@ test('Direct shuttle projection finds minimal walk to corridor and reverse trave
 });
 
 test('Supports 1-transfer crossing shuttle options when direct route does not cover both ends closely', () => {
-  const routes = db.getActiveTransitRoutes();
+  const routes = [
+    {
+      id: 11,
+      name: 'Paldi to Navrangpura Feeder',
+      mode: 'shuttle',
+      fare: 8,
+      distance: 2.5,
+      frequency_min: 6,
+      speed_kmh: 22,
+      color: '#FBBC05',
+      stops: [
+        { name: 'Paldi', lat: 23.0170, lng: 72.5650 },
+        { name: 'Univ Hub', lat: 23.0355, lng: 72.5465 },
+      ],
+      path: [
+        [23.0170, 72.5650],
+        [23.0260, 72.5560],
+        [23.0355, 72.5465],
+      ],
+    },
+    {
+      id: 12,
+      name: 'Univ Hub to Thaltej Main',
+      mode: 'shuttle',
+      fare: 10,
+      distance: 4.5,
+      frequency_min: 6,
+      speed_kmh: 24,
+      color: '#22A147',
+      stops: [
+        { name: 'Univ Hub', lat: 23.0356, lng: 72.5464 },
+        { name: 'Thaltej', lat: 23.0520, lng: 72.5080 },
+      ],
+      path: [
+        [23.0356, 72.5464],
+        [23.0440, 72.5270],
+        [23.0520, 72.5080],
+      ],
+    },
+  ];
   const res = planJourney({
     origin: { name: 'Paldi', lat: 23.0172, lng: 72.5648 },
     destination: { name: 'Thaltej', lat: 23.0518, lng: 72.5081 },
@@ -160,9 +227,15 @@ test('Future public transport (BRTS/Metro) stays disabled by default and activat
 });
 
 test('projectPointToRoute handles arbitrary coordinate along polyline accurately', () => {
-  const routes = db.getActiveTransitRoutes();
-  const r1 = routes[0];
-  const midPt = r1.path[Math.floor(r1.path.length / 2)];
+  const r1 = {
+    id: 99,
+    path: [
+      [23.0355, 72.5465],
+      [23.0430, 72.5290],
+      [23.0520, 72.5080],
+    ],
+  };
+  const midPt = r1.path[1];
   const proj = projectPointToRoute(midPt[0] + 0.0005, midPt[1], r1);
   assert.ok(proj.distM < 80, `Expected <=80m perpendicular offset, got ${proj.distM}`);
 });

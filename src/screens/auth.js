@@ -53,7 +53,7 @@ export function createAuthScreen() {
 
       <div class="setup-field-card" id="driver-plate-group" style="display:${prof.role === 'shuttle' ? 'block' : 'none'};">
         <label class="setup-field-label" for="setup-plate">AUTO NUMBER PLATE (LOCAL)</label>
-        <input type="text" id="setup-plate" class="setup-input" value="${prof.vehicleNumber || 'GJ 01 BX 1234'}" placeholder="e.g. GJ 01 BX 1234" />
+        <input type="text" id="setup-plate" class="setup-input" value="${prof.setupDone && prof.vehicleNumber ? prof.vehicleNumber : ''}" placeholder="Enter auto plate (e.g. GJ 01 AB 4321)" maxlength="16" ${prof.role === 'shuttle' ? 'required' : ''} />
       </div>
 
       <div class="privacy-pill-card">
@@ -69,6 +69,7 @@ export function createAuthScreen() {
   setTimeout(() => {
     const form = screen.querySelector('#local-setup-form');
     const plateGroup = screen.querySelector('#driver-plate-group');
+    const plateInput = form.querySelector('#setup-plate');
     const submitBtn = screen.querySelector('#btn-setup-continue');
     const roleInputs = form.querySelectorAll('input[name="setup-role"]');
 
@@ -76,16 +77,17 @@ export function createAuthScreen() {
       radio.addEventListener('change', () => {
         const isDriver = radio.value === 'shuttle';
         plateGroup.style.display = isDriver ? 'block' : 'none';
+        if (plateInput) plateInput.required = isDriver;
         submitBtn.textContent = isDriver ? 'Continue as Shuttle Driver' : 'Continue as Passenger';
       });
     });
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = form.querySelector('#setup-name').value.trim() || 'Guest Commuter';
+      const name = form.querySelector('#setup-name').value.trim() || 'Commuter';
       const city = form.querySelector('#setup-city').value;
       const role = form.querySelector('input[name="setup-role"]:checked')?.value || 'passenger';
-      const vehicleNumber = (form.querySelector('#setup-plate')?.value || '').trim() || 'GJ 01 BX 1234';
+      const vehicleNumber = (form.querySelector('#setup-plate')?.value || '').trim().toUpperCase();
 
       localProfile.save({
         name,

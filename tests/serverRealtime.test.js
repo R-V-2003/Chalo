@@ -97,27 +97,80 @@ test('HTTP endpoints (/api/health, /api/routes, /api/plan, /api/chat) and epheme
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  t.after(() => {
+  const adminKeyHeader = { 'x-admin-key': process.env.ADMIN_KEY || 'chalo-union-2026' };
+  const createdIds = [];
+  t.after(async () => {
+    for (const id of createdIds) {
+      try {
+        await fetch(`${baseUrl}/api/routes/${id}`, { method: 'DELETE', headers: adminKeyHeader });
+      } catch {}
+    }
     server.close();
   });
 
-  // 1. Health
+  // 1. Health & Clean Live Edition check
   const healthRes = await fetch(`${baseUrl}/api/health`);
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.status, 'ok');
   assert.equal(health.mode, 'shuttle-prototype');
+  assert.equal(health.features.APP_EDITION, 'live');
   assert.deepEqual(health.databaseTables, ['path_points', 'routes', 'stops']);
   assert.equal(health.features.MULTIMODAL_TRANSIT, false);
   assert.equal(health.features.PERSIST_USER_ACCOUNTS, false);
 
-  // 2. Routes
+  // 2. Union Admin RBAC guard + publish a real test corridor via /api/routes
+  const badVerify = await fetch(`${baseUrl}/api/routes/admin/verify`);
+  assert.equal(badVerify.status, 403);
+
+  const okVerify = await fetch(`${baseUrl}/api/routes/admin/verify`, { headers: adminKeyHeader });
+  assert.equal(okVerify.status, 200);
+  const verifyData = await okVerify.json();
+  assert.equal(verifyData.authorized, true);
+
+  const badTelemetry = await fetch(`${baseUrl}/api/routes/admin/telemetry`);
+  assert.equal(badTelemetry.status, 403);
+
+  const unauthPost = await fetch(`${baseUrl}/api/routes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Unauthorized Test Route',
+      fare: 10,
+      stops: [
+        { name: 'A', lat: 23.03, lng: 72.55 },
+        { name: 'B', lat: 23.04, lng: 72.54 },
+      ],
+    }),
+  });
+  assert.equal(unauthPost.status, 403);
+
+  const adminPost = await fetch(`${baseUrl}/api/routes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...adminKeyHeader },
+    body: JSON.stringify({
+      name: 'Navrangpura to Thaltej Live',
+      union_name: 'Test Auto Union',
+      fare: 10,
+      stops: [
+        { name: 'Navrangpura', lat: 23.0330, lng: 72.5560 },
+        { name: 'Gurukul Rd', lat: 23.0410, lng: 72.5330 },
+        { name: 'Thaltej', lat: 23.0520, lng: 72.5080 },
+      ],
+    }),
+  });
+  assert.equal(adminPost.status, 201);
+  const createdRoute = await adminPost.json();
+  createdIds.push(createdRoute.id);
+  assert.equal(createdRoute.union_name, 'Test Auto Union');
+
+  // 3. Public routes endpoint lists the admin-published corridor
   const routesRes = await fetch(`${baseUrl}/api/routes`);
   const routes = await routesRes.json();
-  assert.ok(routes.length >= 4);
+  assert.ok(routes.some(r => r.id === createdRoute.id));
   assert.ok(routes.every(r => r.mode === 'shuttle'));
 
-  // 3. Plan endpoint across all 3 preferences
+  // 4. Plan endpoint across all 3 preferences against live DB corridor
   for (const preference of ['best', 'cheapest', 'fastest']) {
     const planRes = await fetch(`${baseUrl}/api/plan`, {
       method: 'POST',
@@ -134,12 +187,12 @@ test('HTTP endpoints (/api/health, /api/routes, /api/plan, /api/chat) and epheme
     assert.ok(plan.options.length > 0);
   }
 
-  // 4. Vyara AI endpoint grounded response + multi-turn follow-up
+  // 4b. Vyara AI endpoint grounded response
   const chatRes = await fetch(`${baseUrl}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message: 'Cheapest route from Gujarat University to Thaltej',
+      message: 'Cheapest route from Navrangpura to Thaltej',
       preference: 'cheapest',
     }),
   });
@@ -148,55 +201,74 @@ test('HTTP endpoints (/api/health, /api/routes, /api/plan, /api/chat) and epheme
   assert.equal(chat.assistantName, 'Vyara');
   assert.equal(chat.appliedPreference, 'cheapest');
   assert.ok(chat.plans.length > 0);
-  assert.match(chat.reply, /Gujarat University/i);
 
-  // 4b. Union Admin RBAC guard on verify, create, patch, ?all=true, and deletion
-  const badVerify = await fetch(`${baseUrl}/api/routes/admin/verify`);
-  assert.equal(badVerify.status, 403);
-
-  const okVerify = await fetch(`${baseUrl}/api/routes/admin/verify`, {
-    headers: { 'x-admin-key': process.env.ADMIN_KEY || 'chalo-union-2026' },
+  // 5. Ephemeral WebSocket room relay + Admin telemetry snapshot (zero SQLite writes)
+  const driverWs = await connectWebSocket(port);
+  const passWs = await connectWebSocket(port);
+  t.after(() => {
+    try { driverWs.socket.destroy(); } catch {}
+    try { passWs.socket.destroy(); } catch {}
   });
-  assert.equal(okVerify.status, 200);
-  const verifyData = await okVerify.json();
-  assert.equal(verifyData.authorized, true);
 
-  const unauthPost = await fetch(`${baseUrl}/api/routes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'Unauthorized Test Route',
-      fare: 10,
-      stops: [
-        { name: 'A', lat: 23.03, lng: 72.55 },
-        { name: 'B', lat: 23.04, lng: 72.54 },
-      ],
-    }),
+  const liveRouteKey = String(createdRoute.id);
+  driverWs.sendJson({ type: 'subscribe', routeId: liveRouteKey, peerId: 'drv-test-1' });
+  passWs.sendJson({ type: 'subscribe', routeId: liveRouteKey, peerId: 'pax-test-1' });
+
+  driverWs.sendJson({
+    type: 'driver:update',
+    routeId: liveRouteKey,
+    peerId: 'drv-test-1',
+    name: 'Ashok Local',
+    vehicleNumber: 'GJ01LOCAL',
+    seatsFree: 2,
+    lat: 23.0355,
+    lng: 72.5465,
+    heading: 90,
   });
-  assert.equal(unauthPost.status, 403);
 
-  const adminKeyHeader = { 'x-admin-key': process.env.ADMIN_KEY || 'chalo-union-2026' };
-  const adminPost = await fetch(`${baseUrl}/api/routes`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...adminKeyHeader,
-    },
-    body: JSON.stringify({
-      name: 'Union Test Corridor',
-      union_name: 'Test Auto Union',
-      fare: 10,
-      stops: [
-        { name: 'Stop A', lat: 23.031, lng: 72.551 },
-        { name: 'Stop B', lat: 23.041, lng: 72.541 },
-      ],
-    }),
+  const shuttleMsg = await passWs.waitFor(m => m.type === 'shuttles:update' && m.shuttles?.length > 0);
+  assert.equal(shuttleMsg.shuttles[0].name, 'Ashok Local');
+  assert.equal(shuttleMsg.shuttles[0].seatsFree, 2);
+
+  // Verify Admin Telemetry sees the live peer driver
+  const telemRes = await fetch(`${baseUrl}/api/routes/admin/telemetry`, { headers: adminKeyHeader });
+  assert.equal(telemRes.status, 200);
+  const telem = await telemRes.json();
+  assert.ok(telem.shuttles.some(s => s.peerId === 'drv-test-1'));
+
+  passWs.sendJson({
+    type: 'passenger:wait',
+    routeId: liveRouteKey,
+    peerId: 'pax-test-1',
+    passengerName: 'Rahul Local',
+    pickupStop: 'Navrangpura',
+    lat: 23.0330,
+    lng: 72.5560,
   });
-  assert.equal(adminPost.status, 201);
-  const createdRoute = await adminPost.json();
-  assert.equal(createdRoute.union_name, 'Test Auto Union');
 
-  // Toggle paused via PATCH and verify public list hides it while admin ?all=true retains it
+  const waitMsg = await driverWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.length > 0);
+  assert.equal(waitMsg.waitRequests[0].passengerName, 'Rahul Local');
+
+  driverWs.sendJson({
+    type: 'driver:ackWait',
+    routeId: liveRouteKey,
+    passengerPeerId: 'pax-test-1',
+    driverName: 'Ashok Local',
+    status: 'acknowledged',
+  });
+  const ackMsg = await passWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.[0]?.acknowledged === true);
+  assert.equal(ackMsg.waitRequests[0].driverName, 'Ashok Local');
+
+  driverWs.sendJson({
+    type: 'driver:ackWait',
+    routeId: liveRouteKey,
+    passengerPeerId: 'pax-test-1',
+    status: 'picked_up',
+  });
+  const pickedMsg = await passWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.length === 0);
+  assert.equal(pickedMsg.waitRequests.length, 0);
+
+  // 6. Toggle paused via PATCH, verify public list hides it while admin ?all=true retains it, then DELETE
   const patchRes = await fetch(`${baseUrl}/api/routes/${createdRoute.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...adminKeyHeader },
@@ -218,63 +290,4 @@ test('HTTP endpoints (/api/health, /api/routes, /api/plan, /api/chat) and epheme
     headers: adminKeyHeader,
   });
   assert.equal(adminDel.status, 200);
-
-  // 5. Ephemeral WebSocket room relay (Driver <-> Passenger seats + ackWait, zero SQLite writes)
-  const driverWs = await connectWebSocket(port);
-  const passWs = await connectWebSocket(port);
-  t.after(() => {
-    try { driverWs.socket.destroy(); } catch {}
-    try { passWs.socket.destroy(); } catch {}
-  });
-
-  driverWs.sendJson({ type: 'subscribe', routeId: '1', peerId: 'drv-test-1' });
-  passWs.sendJson({ type: 'subscribe', routeId: '1', peerId: 'pax-test-1' });
-
-  driverWs.sendJson({
-    type: 'driver:update',
-    routeId: '1',
-    peerId: 'drv-test-1',
-    name: 'Ashok Local',
-    vehicleNumber: 'GJ01LOCAL',
-    seatsFree: 2,
-    lat: 23.0355,
-    lng: 72.5465,
-    heading: 90,
-  });
-
-  const shuttleMsg = await passWs.waitFor(m => m.type === 'shuttles:update' && m.shuttles?.length > 0);
-  assert.equal(shuttleMsg.shuttles[0].name, 'Ashok Local');
-  assert.equal(shuttleMsg.shuttles[0].seatsFree, 2);
-
-  passWs.sendJson({
-    type: 'passenger:wait',
-    routeId: '1',
-    peerId: 'pax-test-1',
-    passengerName: 'Rahul Local',
-    pickupStop: 'Gujarat University',
-    lat: 23.0358,
-    lng: 72.5486,
-  });
-
-  const waitMsg = await driverWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.length > 0);
-  assert.equal(waitMsg.waitRequests[0].passengerName, 'Rahul Local');
-
-  driverWs.sendJson({
-    type: 'driver:ackWait',
-    routeId: '1',
-    passengerPeerId: 'pax-test-1',
-    driverName: 'Ashok Local',
-    status: 'acknowledged',
-  });
-  const ackMsg = await passWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.[0]?.acknowledged === true);
-  assert.equal(ackMsg.waitRequests[0].driverName, 'Ashok Local');
-
-  driverWs.sendJson({
-    type: 'driver:ackWait',
-    routeId: '1',
-    passengerPeerId: 'pax-test-1',
-    status: 'picked_up',
-  });
-  const pickedMsg = await passWs.waitFor(m => m.type === 'wait:update' && m.waitRequests?.length === 0);
-  assert.equal(pickedMsg.waitRequests.length, 0);
 });

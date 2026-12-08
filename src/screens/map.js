@@ -8,20 +8,20 @@ import { realtime } from '../services/realtime.js';
 import { FEATURES } from '../config/features.js';
 import { showToast } from '../utils/toast.js';
 
-const DEMO_DRIVERS = [
-  { name: 'Rameshbhai Patel', vehicleNumber: 'GJ 01 BX 1234', rating: 4.8, totalRides: 1580 },
-  { name: 'Mahesh K.', vehicleNumber: 'GJ 01 AZ 8812', rating: 4.6, totalRides: 940 },
-  { name: 'Sureshbhai', vehicleNumber: 'GJ 01 CK 5678', rating: 4.7, totalRides: 1210 },
-  { name: 'Vikram Singh', vehicleNumber: 'GJ 01 MT 4321', rating: 4.9, totalRides: 2140 },
-];
-
-const EXPLORE_QUICK_HUBS = [
-  { name: 'Iskcon', query: 'Iskcon Temple' },
-  { name: 'Thaltej', query: 'Thaltej' },
-  { name: 'Navrangpura', query: 'Navrangpura' },
-  { name: 'Paldi', query: 'Paldi' },
-  { name: 'Satellite Rd', query: 'Satellite Road' },
-];
+function buildQuickHubs(routes = []) {
+  const seen = new Set();
+  const hubs = [];
+  for (const r of routes) {
+    for (const s of r.stops || []) {
+      const label = String(s.name || '').trim();
+      if (!label || seen.has(label.toLowerCase())) continue;
+      seen.add(label.toLowerCase());
+      hubs.push({ name: label, query: label, lat: s.lat, lng: s.lng });
+      if (hubs.length >= 5) return hubs;
+    }
+  }
+  return hubs;
+}
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
@@ -142,8 +142,6 @@ export function createMapScreen(initialParams = {}) {
   let activeDestination = initialParams.destination || null;
   let activePlanData = initialParams.planData || null;
   let isPinMode = false;
-  let demoTick = 0;
-  let demoTimer = null;
   let unsubRealtime = null;
 
   function syncSheetArrow() {
@@ -164,7 +162,6 @@ export function createMapScreen(initialParams = {}) {
   }
 
   function cleanupMapState() {
-    if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
     if (unsubRealtime) { unsubRealtime(); unsubRealtime = null; }
     miniMaps.forEach(m => { try { m.remove(); } catch {} });
     miniMaps = [];
@@ -176,62 +173,25 @@ export function createMapScreen(initialParams = {}) {
     list.length = 0;
   }
 
-  function getShuttlesForRoute(route, tickOffset = 0) {
+  function getShuttlesForRoute(route) {
     const livePeers = realtime.getLiveShuttles(route.id);
-    if (livePeers.length > 0) {
-      return livePeers.map((p, idx) => ({
-        isLivePeer: true,
-        peerId: p.peerId,
-        name: p.name,
-        vehicleNumber: p.vehicleNumber,
-        seatsFree: p.seatsFree !== undefined ? Number(p.seatsFree) : 3,
-        lat: p.lat,
-        lng: p.lng,
-        heading: p.heading || 0,
-        etaMin: Math.max(1, Math.round(haversineMeters(
-          locationService.getPosition().lat,
-          locationService.getPosition().lng,
-          p.lat,
-          p.lng
-        ) / 360)),
-        rating: 4.8,
-        idx,
-      }));
-    }
-
-    if (!FEATURES.DEMO_SIMULATED_SHUTTLES) return [];
-    const pts = route.path && route.path.length > 2 ? route.path : (route.stops || []).map(s => [s.lat, s.lng]);
-    if (pts.length === 0) return [];
-    const baseDriver = DEMO_DRIVERS[(route.id - 1) % DEMO_DRIVERS.length];
-    const altDriver = DEMO_DRIVERS[route.id % DEMO_DRIVERS.length];
-    const idx1 = (Math.floor(pts.length * 0.22) + tickOffset) % pts.length;
-    const idx2 = (Math.floor(pts.length * 0.65) + tickOffset) % pts.length;
-    const p1 = pts[idx1];
-    const p2 = pts[idx2];
-    return [
-      {
-        isLivePeer: false,
-        name: baseDriver.name,
-        vehicleNumber: baseDriver.vehicleNumber,
-        lat: p1[0],
-        lng: p1[1],
-        pathIndex: idx1,
-        etaMin: 3,
-        rating: baseDriver.rating,
-        idx: 0,
-      },
-      {
-        isLivePeer: false,
-        name: altDriver.name,
-        vehicleNumber: altDriver.vehicleNumber,
-        lat: p2[0],
-        lng: p2[1],
-        pathIndex: idx2,
-        etaMin: 8,
-        rating: altDriver.rating,
-        idx: 1,
-      },
-    ];
+    return livePeers.map((p, idx) => ({
+      isLivePeer: true,
+      peerId: p.peerId,
+      name: p.name,
+      vehicleNumber: p.vehicleNumber || 'Live Shuttle',
+      seatsFree: p.seatsFree !== undefined ? Number(p.seatsFree) : 3,
+      lat: p.lat,
+      lng: p.lng,
+      heading: p.heading || 0,
+      etaMin: Math.max(1, Math.round(haversineMeters(
+        locationService.getPosition().lat,
+        locationService.getPosition().lng,
+        p.lat,
+        p.lng
+      ) / 360)),
+      idx,
+    }));
   }
 
   function renderCorridorPolylines(highlightRouteId = null) {
@@ -258,7 +218,7 @@ export function createMapScreen(initialParams = {}) {
     const routesToShow = targetRoute ? [targetRoute] : routesData;
 
     routesToShow.forEach(route => {
-      const shuttles = getShuttlesForRoute(route, demoTick);
+      const shuttles = getShuttlesForRoute(route);
       shuttles.forEach(sh => {
         const iconHtml = `
           <div class="shuttle-map-pin ${sh.isLivePeer ? 'live-peer' : ''}" title="${sh.name} (${sh.vehicleNumber})">
@@ -313,6 +273,7 @@ export function createMapScreen(initialParams = {}) {
     const sorted = [...routesData].sort(
       (a, b) => nearestRouteDistanceM(pos.lat, pos.lng, a) - nearestRouteDistanceM(pos.lat, pos.lng, b)
     );
+    const quickHubs = buildQuickHubs(routesData);
 
     content.innerHTML = `
       <div class="search-trigger-wrap">
@@ -324,11 +285,13 @@ export function createMapScreen(initialParams = {}) {
             <span>Pin</span>
           </button>
         </div>
-        <div class="explore-quick-hubs" id="explore-quick-hubs">
-          ${EXPLORE_QUICK_HUBS.map((h, i) => `
-            <button class="explore-hub-chip" data-hub-idx="${i}">${h.name}</button>
-          `).join('')}
-        </div>
+        ${quickHubs.length > 0 ? `
+          <div class="explore-quick-hubs" id="explore-quick-hubs">
+            ${quickHubs.map((h, i) => `
+              <button class="explore-hub-chip" data-hub-idx="${i}">${h.name}</button>
+            `).join('')}
+          </div>
+        ` : ''}
         <div class="place-autocomplete" id="place-autocomplete" style="display:none;"></div>
       </div>
 
@@ -338,11 +301,19 @@ export function createMapScreen(initialParams = {}) {
       </div>
 
       <div class="corridor-cards-list" id="corridor-cards-list">
-        ${sorted.map(route => {
+        ${sorted.length === 0 ? `
+          <div class="empty-plan-card" id="explore-empty-state" style="text-align:left;">
+            <strong>No shuttle corridors published yet.</strong><br/>
+            Corridors appear automatically once an admin publishes routes on <strong>/admin</strong>. You can still search or pin any place above.
+            <div style="margin-top:10px;">
+              <button class="btn-chip-back" id="btn-refresh-routes" type="button">Refresh Corridors</button>
+            </div>
+          </div>
+        ` : sorted.map(route => {
           const liveCount = realtime.getLiveShuttles(route.id).length;
           const activeLabel = liveCount > 0
             ? `${liveCount} Live Driver${liveCount > 1 ? 's' : ''}`
-            : `2 Shuttles • Every ${route.frequency_min || 6} min`;
+            : `0 live online • Every ${route.frequency_min || 6} min`;
           const walkM = nearestRouteDistanceM(pos.lat, pos.lng, route);
           const stopInfo = nearestStopInfo(pos.lat, pos.lng, route, walkM);
           const walkStr = stopInfo.walkMin === 0 ? 'At stop' : `${stopInfo.walkMin} min walk (${formatMeters(walkM)})`;
@@ -444,9 +415,19 @@ export function createMapScreen(initialParams = {}) {
 
     content.querySelectorAll('.explore-hub-chip').forEach(chip => {
       chip.addEventListener('click', () => {
-        const hub = EXPLORE_QUICK_HUBS[Number(chip.dataset.hubIdx)];
-        if (hub) runRouteFinder(hub.query, activePreference);
+        const hub = quickHubs[Number(chip.dataset.hubIdx)];
+        if (hub) runRouteFinder(hub, activePreference);
       });
+    });
+
+    content.querySelector('#btn-refresh-routes')?.addEventListener('click', async () => {
+      try {
+        routesData = await api.getRoutes();
+        renderExploreSheet();
+        showToast(routesData.length > 0 ? `Loaded ${routesData.length} corridor(s)` : 'Waiting for admin to add corridors at /admin');
+      } catch (err) {
+        showToast(`Refresh failed: ${err.message}`);
+      }
     });
 
     content.querySelector('#btn-toggle-pin')?.addEventListener('click', () => {
@@ -756,7 +737,7 @@ export function createMapScreen(initialParams = {}) {
       map.fitBounds(L.polyline(route.path).getBounds(), { padding: [44, 44] });
     }
 
-    const shuttles = getShuttlesForRoute(route, demoTick);
+    const shuttles = getShuttlesForRoute(route);
     const content = screen.querySelector('#sheet-content');
 
     content.innerHTML = `
@@ -768,19 +749,25 @@ export function createMapScreen(initialParams = {}) {
         <div class="corridor-pills-row">
           <span class="pill-yellow">₹${route.fare} Fixed</span>
           <span class="pill-neutral">Every ${route.frequency_min || 6} min</span>
-          <span class="pill-green-soft">${shuttles.length} Shuttles Active</span>
+          <span class="pill-green-soft">${shuttles.length} ${shuttles.length === 1 ? 'Live Driver' : 'Live Drivers'}</span>
         </div>
       </div>
 
-      <div class="sub-label">ACTIVE SHUTTLES (TAP TO REQUEST TO WAIT)</div>
+      <div class="sub-label">${shuttles.length > 0 ? 'LIVE SHUTTLES (TAP TO REQUEST TO WAIT)' : 'LIVE CORRIDOR WAIT PIN'}</div>
       <div class="live-shuttles-list">
-        ${shuttles.map((sh, i) => `
+        ${shuttles.length === 0 ? `
+          <div class="empty-plan-card" style="text-align:left;">
+            <strong>No drivers live on this corridor right now.</strong><br/>
+            Share your pickup pin anyway so any driver going online on <strong>${route.name}</strong> sees you immediately.
+            <button class="btn-cta-green" id="btn-corridor-broadcast" style="margin-top:12px;">Broadcast Wait Pin</button>
+          </div>
+        ` : shuttles.map((sh, i) => `
           <div class="shuttle-driver-card ${i === 0 ? 'featured' : ''}" data-shuttle-idx="${i}">
             <div class="sdc-left">
               <div class="sdc-avatar">${icons.driverPhoto}</div>
               <div>
-                <div class="sdc-name">${sh.name} ${sh.isLivePeer ? '<span class="live-p2p-tag">LIVE P2P</span>' : ''}</div>
-                <div class="sdc-plate">${sh.vehicleNumber} • ${sh.isLivePeer ? (sh.seatsFree === 0 ? 'Shuttle Full' : `${sh.seatsFree ?? 3} seats free`) : `Rating ${sh.rating || 4.8}`}</div>
+                <div class="sdc-name">${sh.name} <span class="live-p2p-tag">LIVE P2P</span></div>
+                <div class="sdc-plate">${sh.vehicleNumber} • ${sh.seatsFree === 0 ? 'Shuttle Full' : `${sh.seatsFree ?? 3} seats free`}</div>
               </div>
             </div>
             <div class="sdc-right">
@@ -821,6 +808,10 @@ export function createMapScreen(initialParams = {}) {
         const sh = shuttles[Number(card.dataset.shuttleIdx)];
         router.navigate('trip', { route, shuttle: sh, planOption: selectedPlanOption });
       });
+    });
+
+    content.querySelector('#btn-corridor-broadcast')?.addEventListener('click', () => {
+      router.navigate('trip', { route, shuttle: null, planOption: selectedPlanOption });
     });
   }
 
@@ -936,19 +927,6 @@ export function createMapScreen(initialParams = {}) {
       } else {
         renderExploreSheet();
       }
-
-      // Smoothly move demo shuttles along road paths every 2.2s
-      demoTimer = setInterval(() => {
-        demoTick = (demoTick + 2) % 500;
-        shuttleEntries.forEach(entry => {
-          if (entry.isLivePeer) return;
-          const pts = entry.route.path || [];
-          if (pts.length > 0) {
-            entry.pathIndex = (entry.pathIndex + 2) % pts.length;
-            entry.marker.setLatLng(pts[entry.pathIndex]);
-          }
-        });
-      }, 2200);
     } catch (err) {
       screen.querySelector('#sheet-content').innerHTML =
         `<div class="empty-plan-card" style="color:#D64545;">Could not load routes (${err.message}).</div>`;

@@ -15,7 +15,7 @@ Provide immediate, privacy-respecting shared shuttle discovery, gali-level turn-
 `Switch to Driver Mode → D01 Shift Setup (Edit local plate, filter/search Union corridors, preview stops) → Go Online → D02 Live Map (Corridor stops, GPS broadcast, Open Seats 0–3 toggle, Wait Requests with Valhalla street Guide + Picked Up ack)`
 
 ### Admin / Union Operations Loop (`/admin`)
-`Separate Web Portal (/admin) → Server-verified Passcode Gate → Live Ops KPIs → Directory (Inspect, Pause/Activate, Edit, Delete) or Corridor Builder (Place Stops → Valhalla Snap to Roads → Publish)`
+`Separate Web Portal (/admin) → Server-verified Passcode Gate → Live Ops KPIs & Map Telemetry Overlay → Jump Map to Area / Directory (Inspect, Pause/Activate, Edit, Delete) or Corridor Builder (Place Stops → Pick Color Swatch → Valhalla Snap to Roads → Publish)`
 
 ---
 

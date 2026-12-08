@@ -165,7 +165,7 @@ class RealtimeClient {
       routeId: String(routeId),
       peerId: prof.peerId,
       name: prof.name || 'Driver',
-      vehicleNumber: prof.vehicleNumber || 'GJ 01 BX 1234',
+      vehicleNumber: prof.vehicleNumber || 'Live Shuttle',
       seatsFree: seatsFree !== null ? Number(seatsFree) : Number(prof.seatsFree ?? 3),
       lat: Number(lat),
       lng: Number(lng),

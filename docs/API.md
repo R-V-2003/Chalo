@@ -20,6 +20,7 @@ Returns server status, database tables (`['path_points', 'routes', 'stops']`), a
 | `GET` | `/api/routes/:id` | Public | Single corridor details including stops and road-aligned path. |
 | `GET` | `/api/stops/:routeId` | Public | Ordered stop list for a route (`stops` router). |
 | `GET` | `/api/routes/admin/verify` | **Admin Key** | Validates `x-admin-key` and returns `{ authorized: true, unions: [...] }`. |
+| `GET` | `/api/routes/admin/telemetry` | **Admin Key** | Returns live RAM fleet telemetry `{ shuttles: [...], waitRequests: [...] }` for the `/admin` Ops Map. |
 | `POST` | `/api/routes` | **Admin Key** | Creates new corridor (`name`, `union_name`, `fare`, `distance`, `duration`, `frequency_min`, `mode`, `stops[2+]`, `path[]`). |
 | `PATCH` | `/api/routes/:id` | **Admin Key** | Updates `name`, `fare`, `duration`, `union_name`, `is_active` (`0` \| `1`), `frequency_min`, `mode`, or replaces `stops`/`path`. |
 | `DELETE` | `/api/routes/:id` | **Admin Key** | Permanently deletes a corridor (cascades `stops` & `path_points`). |
@@ -49,7 +50,7 @@ Searches local Ahmedabad hubs and optionally geocodes via Nominatim.
 
 ### `POST /api/chat`
 - **Body:** `{ "message": "...", "userLocation": { "lat", "lng" }, "preference": "best" | "cheapest" | "fastest", "history": [...] }`
-- **Behavior:** Detects preference & follow-up origin/destination context (`history`), runs Stage-1 + street-enriched planner (`bestValue`, `cheapest`, `fastest`), calls Groq (`GROQ_MODEL`, default `qwen/qwen3.8-27b`) with deterministic offline fallback.
+- **Behavior:** Checks active SQLite corridors first (returning a concise `/admin` setup notice immediately if `0` corridors are published without unnecessary Groq latency). Otherwise detects preference & follow-up origin/destination context (`history`), runs Stage-1 + street-enriched planner (`bestValue`, `cheapest`, `fastest`), and calls Groq (`GROQ_MODEL`, default `qwen/qwen3.8-27b`) with deterministic offline fallback.
 - **Response:** `{ "assistantName": "Vyara", "reply": "...", "appliedPreference": "...", "origin": {...}, "destination": {...}, "plans": [...] }`
 
 ---
