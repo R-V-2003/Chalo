@@ -59,7 +59,11 @@ jobs:
         image: ${{ steps.build-image.outputs.image }}
         environment-variables: |
           GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
-          GROQ_MODEL=llama-3.3-70b-versatile
+          GROQ_MODEL=qwen/qwen3.8-27b
+          ADMIN_KEY=${{ secrets.ADMIN_KEY }}
+          STREET_ROUTING_ENABLED=true
+          VALHALLA_URL=https://valhalla1.openstreetmap.de
+          OSRM_URL=https://router.project-osrm.org
 
     - name: Deploy Amazon ECS task definition
       uses: aws-actions/amazon-ecs-deploy-task-definition@v1

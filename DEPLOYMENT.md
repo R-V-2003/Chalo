@@ -32,6 +32,18 @@ NODE_ENV=production PORT=5050 ADMIN_KEY="your-secret" node server/index.js
 
 ---
 
+## Option C: AWS ECS Fargate CI/CD (`.github/workflows/aws-deploy.yml`)
+
+Pushes to `main` trigger `.github/workflows/aws-deploy.yml`, which builds `Dockerfile` (default `PORT=5000`, matching `task-definition.json`) and deploys to ECS Fargate (`ap-south-1`, cluster `chalo-cluster`, service `chalo-service`):
+
+1. Ensure active IAM credentials are set under **Repository Settings -> Secrets and variables -> Actions**:
+   - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (valid active IAM user/key for ECR push + ECS deploy; expired keys fail with `The security token included in the request is invalid`).
+   - `GROQ_API_KEY` (for Vyara AI `/api/chat`; workflow sets `GROQ_MODEL=qwen/qwen3.8-27b`, `STREET_ROUTING_ENABLED=true`, `VALHALLA_URL`, `OSRM_URL`).
+   - `ADMIN_KEY` (recommended; overrides the dev fallback on `/admin`).
+2. Note on **Mobile APK (`chalo.apk`)**: When packaging Android builds for a remote server, build with `VITE_API_BASE_URL="https://your-chalo-domain"` before `npx cap sync android` so `/api/*` and `/ws` resolve to the deployed backend instead of `localhost`.
+
+---
+
 ## Production Checklist Before Going Live
 
 1. **Rotate `ADMIN_KEY`:** Never leave the dev default `chalo-union-2026` in production; only Union leads and admins should have it to access `/#admin`.
